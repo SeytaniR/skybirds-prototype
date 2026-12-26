@@ -49,7 +49,7 @@ const combinedJs = [
   })
 ].join('\n\n');
 
-const scriptBlockRegex = /\s*<script src="src\/noise\.js"><\/script>[\s\S]*?<script src="src\/main\.js"><\/script>/;
+const scriptBlockRegex = /\s*<script src="src\/noise\.js(?:\?[^"]*)?"><\/script>[\s\S]*?<script src="src\/main\.js(?:\?[^"]*)?"><\/script>/;
 if (!scriptBlockRegex.test(html)) {
   throw new Error('Could not find script block in index.html');
 }
