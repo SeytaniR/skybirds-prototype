@@ -339,6 +339,25 @@
       this._tone('triangle', 1420, 680, 0.16, 0.1);
     }
 
+    playAaFire() {
+      this._tone('triangle', 125, 42, 0.24, 0.19);
+      this._noiseBurst('lowpass', 580, 120, 0.24, 0.17);
+    }
+
+    playAaFlyby() {
+      this._noiseBurst('bandpass', 1900, 340, 0.36, 0.28);
+      this._tone('sine', 560, 140, 0.34, 0.16);
+    }
+
+    playBombWhistle() {
+      this._tone('sine', 1180, 310, 0.54, 0.085);
+    }
+
+    playGroundBoom() {
+      this._tone('triangle', 95, 24, 0.52, 0.36);
+      this._noiseBurst('lowpass', 880, 75, 0.56, 0.34);
+    }
+
     playBiomeChime(notes) {
       if (!this._canPlay() || !notes) return;
       try {

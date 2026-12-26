@@ -459,7 +459,7 @@
       if (this.resultModal) this.resultModal.classList.remove('visible');
     }
 
-    update(dt, aircraft, primaryBoss, allBosses, biome, fps, weatherBadge, kamikaze) {
+    update(dt, aircraft, primaryBoss, allBosses, biome, fps, weatherBadge, kamikaze, ground) {
       if (weatherBadge && this.weatherPill && weatherBadge.text !== this.lastWeatherText) {
         this.lastWeatherText = weatherBadge.text;
         this.weatherPill.textContent = weatherBadge.text;
@@ -469,7 +469,7 @@
       if (biome && biome.id !== this.currentBiomeId) {
         const isFirst = this.currentBiomeId === null;
         this.currentBiomeId = biome.id;
-        if (!isFirst || (!primaryBoss && !(kamikaze && kamikaze.active))) {
+        if (!isFirst || (!primaryBoss && !(kamikaze && kamikaze.active) && !(ground && ground.active))) {
           this.showBiome(biome, isFirst);
         }
         if (!isFirst && this.callbacks.onBiomeChange) {
@@ -529,11 +529,12 @@
         }
       }
 
-      // Primary Boss HP bar OR Kamikaze Squad counter bar
+      // Primary Boss HP bar OR Kamikaze Squad OR Ground AA Turrets counter bar
       if (this.bossHud) {
         const showBoss = primaryBoss && primaryBoss.active && !primaryBoss.defeated;
         const showDronesOnly = !showBoss && kamikaze && kamikaze.active;
-        this.bossHud.classList.toggle('visible', !!(showBoss || showDronesOnly));
+        const showGroundOnly = !showBoss && !showDronesOnly && ground && ground.active;
+        this.bossHud.classList.toggle('visible', !!(showBoss || showDronesOnly || showGroundOnly));
 
         if (showBoss) {
           if (this.bossName && this.bossName.textContent !== primaryBoss.name) {
@@ -582,6 +583,29 @@
               this.bossStatePill.classList.toggle('danger', hasLaunch);
             }
           }
+        } else if (showGroundOnly) {
+          if (this.bossName && this.bossName.textContent !== 'TORRES ANTIAÉREAS') {
+            this.bossName.textContent = 'TORRES ANTIAÉREAS';
+            this.bossName.style.color = '#ffd064';
+          }
+          const count = ground.turrets.length;
+          if (this.bossHpText) {
+            this.bossHpText.textContent = count + ' ATIVAS · ' + ground.destroyedCount + ' BOOM';
+          }
+          if (this.bossHpFill) {
+            const pct = Math.min(100, Math.round((count / Math.max(1, ground.maxActive)) * 100));
+            this.bossHpFill.style.width = pct + '%';
+            this.bossHpFill.style.background = 'linear-gradient(90deg, #7a6220, #d8962e, #ffd864)';
+          }
+          if (this.bossStatePill) {
+            const rising = ground.flakShells.length > 0;
+            const label = rising ? 'TIRO SUBINDO — DESVIE!' : 'PASSE POR CIMA PARA BOMBARDEAR!';
+            if (label !== this.lastBossState) {
+              this.lastBossState = label;
+              this.bossStatePill.textContent = label;
+              this.bossStatePill.classList.toggle('danger', rising);
+            }
+          }
         }
       }
 
@@ -593,11 +617,11 @@
       this.mapTimer += dt;
       if (this.mapTimer >= 0.16 && this.minimapCtx && !this.hidden) {
         this.mapTimer = 0;
-        this._renderMinimap(aircraft, allBosses || [], kamikaze);
+        this._renderMinimap(aircraft, allBosses || [], kamikaze, ground);
       }
     }
 
-    _renderMinimap(aircraft, allBosses, kamikaze) {
+    _renderMinimap(aircraft, allBosses, kamikaze, ground) {
       const mctx = this.minimapCtx;
       const w = this.minimapCanvas.width;
       const h = this.minimapCanvas.height;
@@ -637,6 +661,26 @@
       mctx.font = 'bold 9px sans-serif';
       mctx.textAlign = 'center';
       mctx.fillText('N', cx, 11);
+
+      // Ground AA turret markers (crisp golden-amber squares!)
+      if (ground && ground.turrets.length > 0) {
+        mctx.fillStyle = '#ffc048';
+        mctx.strokeStyle = '#2c1a0a';
+        mctx.lineWidth = 1.2;
+        for (let i = 0; i < ground.turrets.length; i++) {
+          const t = ground.turrets[i];
+          let tx = (t.x - aircraft.x) * scale;
+          let ty = (t.y - aircraft.y) * scale;
+          const dist = Math.hypot(tx, ty);
+          const maxR = cx - 6;
+          if (dist > maxR) {
+            tx = (tx / dist) * maxR;
+            ty = (ty / dist) * maxR;
+          }
+          mctx.fillRect(cx + tx - 3.2, cy + ty - 3.2, 6.4, 6.4);
+          mctx.strokeRect(cx + tx - 3.2, cy + ty - 3.2, 6.4, 6.4);
+        }
+      }
 
       // Kamikaze drone markers (bright orange dots)
       if (kamikaze && kamikaze.drones.length > 0) {
