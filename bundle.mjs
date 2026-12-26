@@ -10,7 +10,10 @@ const modules = [
   'src/noise.js',
   'src/biomes.js',
   'src/world.js',
+  'src/sprites.js',
+  'src/combat.js',
   'src/aircraft.js',
+  'src/crabBoss.js',
   'src/atmosphere.js',
   'src/audio.js',
   'src/controls.js',
@@ -18,16 +21,30 @@ const modules = [
   'src/main.js'
 ];
 
+const sprites = {
+  player_albatroz: 'assets/sprites/player_albatroz.png',
+  crab_hull: 'assets/sprites/crab_hull.png',
+  crab_turret: 'assets/sprites/crab_turret.png',
+  crab_hook: 'assets/sprites/crab_hook.png'
+};
+
 let html = fs.readFileSync(indexPath, 'utf8');
 
-const combinedJs = modules
-  .map((rel) => {
+// Inline base64 PNG sprite sheets so dist-standalone.html is 100% offline/self-contained!
+const spriteEntries = Object.entries(sprites).map(([key, rel]) => {
+  const buf = fs.readFileSync(path.join(__dirname, rel));
+  return `  ${JSON.stringify(key)}: "data:image/png;base64,${buf.toString('base64')}"`;
+});
+const spriteBlock = `window.SKYBIRDS_SPRITES = {\n${spriteEntries.join(',\n')}\n};`;
+
+const combinedJs = [
+  spriteBlock,
+  ...modules.map((rel) => {
     const code = fs.readFileSync(path.join(__dirname, rel), 'utf8');
     return `/* === ${rel} === */\n${code}`;
   })
-  .join('\n\n');
+].join('\n\n');
 
-// Replace all external script tags with one inline bundle
 const scriptBlockRegex = /\s*<script src="src\/noise\.js"><\/script>[\s\S]*?<script src="src\/main\.js"><\/script>/;
 if (!scriptBlockRegex.test(html)) {
   throw new Error('Could not find script block in index.html');
@@ -36,4 +53,4 @@ if (!scriptBlockRegex.test(html)) {
 html = html.replace(scriptBlockRegex, `\n  <script>\n${combinedJs}\n  </script>`);
 
 fs.writeFileSync(outPath, html, 'utf8');
-console.log(`Bundled ${modules.length} modules -> ${outPath} (${Buffer.byteLength(html)} bytes)`);
+console.log(`Bundled ${modules.length} modules + ${spriteEntries.length} PNG sprites -> ${outPath} (${Math.round(Buffer.byteLength(html) / 1024)} KB)`);

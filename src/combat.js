@@ -1,0 +1,369 @@
+(function (SB) {
+  'use strict';
+
+  /**
+   * Manages projectiles (player bullets & enemy bullet-hell orbs/shells),
+   * explosions, sparks, shockwave rings, floating damage numbers, and screen shake.
+   */
+  class CombatManager {
+    constructor() {
+      this.playerBullets = [];
+      this.enemyBullets = [];
+      this.vfx = [];
+      this.floats = [];
+      this.shakeMag = 0;
+      this.shakeTime = 0;
+    }
+
+    reset() {
+      this.playerBullets.length = 0;
+      this.enemyBullets.length = 0;
+      this.vfx.length = 0;
+      this.floats.length = 0;
+      this.shakeMag = 0;
+      this.shakeTime = 0;
+    }
+
+    addShake(amount, duration = 0.22) {
+      if (amount > this.shakeMag || this.shakeTime <= 0) {
+        this.shakeMag = Math.max(this.shakeMag, amount);
+        this.shakeTime = Math.max(this.shakeTime, duration);
+      }
+    }
+
+    getShakeOffset() {
+      if (this.shakeTime <= 0 || this.shakeMag < 0.2) return [0, 0];
+      return [
+        (Math.random() * 2 - 1) * this.shakeMag,
+        (Math.random() * 2 - 1) * this.shakeMag
+      ];
+    }
+
+    spawnPlayerBullet(x, y, angle, speed = 720, damage = 12) {
+      this.playerBullets.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        angle,
+        damage,
+        life: 0,
+        maxLife: 1.05,
+        r: 4.5
+      });
+    }
+
+    spawnEnemyBullet(x, y, angle, speed, damage, radius, kind) {
+      this.enemyBullets.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        angle,
+        damage: damage || 14,
+        r: radius || 7,
+        kind: kind || 'orb', // 'orb' | 'shell'
+        life: 0,
+        maxLife: kind === 'shell' ? 2.6 : 3.2
+      });
+    }
+
+    spawnSparks(x, y, count, color, speedMin = 60, speedMax = 210) {
+      if (this.vfx.length > 180) return;
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = speedMin + Math.random() * (speedMax - speedMin);
+        this.vfx.push({
+          kind: 'spark',
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          size: 2.2 + Math.random() * 2.8,
+          color: color || '#ffd478',
+          life: 0,
+          maxLife: 0.22 + Math.random() * 0.24
+        });
+      }
+    }
+
+    spawnExplosion(x, y, scale = 1.0) {
+      // Shockwave ring
+      this.vfx.push({
+        kind: 'ring',
+        x, y,
+        r0: 8 * scale,
+        r1: 72 * scale,
+        color: '#ffd882',
+        life: 0,
+        maxLife: 0.42
+      });
+      // Fireballs
+      const puffs = Math.round(9 * scale);
+      for (let i = 0; i < puffs; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = (28 + Math.random() * 95) * scale;
+        this.vfx.push({
+          kind: 'fire',
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          size: (10 + Math.random() * 14) * scale,
+          life: 0,
+          maxLife: 0.36 + Math.random() * 0.34
+        });
+      }
+      this.spawnSparks(x, y, Math.round(12 * scale), '#ffe48a', 90 * scale, 260 * scale);
+    }
+
+    spawnSmoke(x, y, vx, vy, size = 8, life = 0.65) {
+      if (this.vfx.length > 200) return;
+      this.vfx.push({
+        kind: 'smoke',
+        x, y,
+        vx: vx || (Math.random() - 0.5) * 20,
+        vy: vy || (Math.random() - 0.5) * 20,
+        size,
+        life: 0,
+        maxLife: life
+      });
+    }
+
+    spawnFloatText(x, y, text, color = '#fff0b8', scale = 1.0) {
+      this.floats.push({
+        x: x + (Math.random() - 0.5) * 16,
+        y,
+        vy: -52,
+        text,
+        color,
+        scale,
+        life: 0,
+        maxLife: 0.72
+      });
+    }
+
+    update(dt, aircraft, boss, audio) {
+      // Decay screen shake
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        this.shakeMag *= Math.max(0, 1 - dt * 8.5);
+        if (this.shakeTime === 0) this.shakeMag = 0;
+      }
+
+      // Update player bullets & check hits against boss
+      const bossAlive = boss && boss.active && boss.hp > 0;
+      for (let i = this.playerBullets.length - 1; i >= 0; i--) {
+        const b = this.playerBullets[i];
+        b.life += dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+
+        if (b.life >= b.maxLife) {
+          this.playerBullets.splice(i, 1);
+          continue;
+        }
+
+        if (bossAlive) {
+          const dx = b.x - boss.x;
+          const dy = b.y - boss.y;
+          const hitR = boss.radius + b.r;
+          if (dx * dx + dy * dy <= hitR * hitR) {
+            boss.takeDamage(b.damage, b.x, b.y, this, audio);
+            this.playerBullets.splice(i, 1);
+          }
+        }
+      }
+
+      // Update enemy bullet-hell projectiles & check hits against player (generous fair hitbox!)
+      const pAlive = aircraft && aircraft.hp > 0;
+      for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
+        const b = this.enemyBullets[i];
+        b.life += dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+
+        if (b.kind === 'shell' && Math.random() < 0.45) {
+          this.spawnSmoke(b.x - Math.cos(b.angle) * 8, b.y - Math.sin(b.angle) * 8, 0, 0, 4.5, 0.25);
+        }
+
+        if (b.life >= b.maxLife) {
+          this.enemyBullets.splice(i, 1);
+          continue;
+        }
+
+        if (pAlive) {
+          const dx = b.x - aircraft.x;
+          const dy = b.y - aircraft.y;
+          const hitR = aircraft.hitboxRadius + b.r * 0.78;
+          if (dx * dx + dy * dy <= hitR * hitR) {
+            aircraft.takeDamage(b.damage, b.x, b.y, this, audio, 'TIRO!');
+            this.spawnExplosion(b.x, b.y, b.kind === 'shell' ? 0.65 : 0.36);
+            this.enemyBullets.splice(i, 1);
+          }
+        }
+      }
+
+      // Update VFX particles
+      for (let i = this.vfx.length - 1; i >= 0; i--) {
+        const p = this.vfx[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          this.vfx.splice(i, 1);
+          continue;
+        }
+        if (p.kind !== 'ring') {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          if (p.kind === 'smoke') {
+            p.size += dt * 13;
+          } else if (p.kind === 'fire') {
+            p.vx *= 0.94;
+            p.vy *= 0.94;
+          }
+        }
+      }
+
+      // Update floating damage text
+      for (let i = this.floats.length - 1; i >= 0; i--) {
+        const f = this.floats[i];
+        f.life += dt;
+        f.y += f.vy * dt;
+        f.vy *= 0.92;
+        if (f.life >= f.maxLife) {
+          this.floats.splice(i, 1);
+        }
+      }
+    }
+
+    drawProjectiles(ctx) {
+      // Player golden brass tracer rounds
+      if (this.playerBullets.length > 0) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let i = 0; i < this.playerBullets.length; i++) {
+          const b = this.playerBullets[i];
+          const tx = b.x - Math.cos(b.angle) * 14;
+          const ty = b.y - Math.sin(b.angle) * 14;
+          ctx.strokeStyle = '#ffbc38';
+          ctx.lineWidth = 4.6;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#fff9d6';
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // High-contrast Steambirds-style enemy bullet-hell projectiles
+      if (this.enemyBullets.length > 0) {
+        ctx.save();
+        for (let i = 0; i < this.enemyBullets.length; i++) {
+          const b = this.enemyBullets[i];
+          if (b.kind === 'shell') {
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.rotate(b.angle);
+            // Outer glow
+            ctx.fillStyle = 'rgba(255, 92, 34, 0.42)';
+            ctx.beginPath();
+            ctx.ellipse(-2, 0, b.r * 2.1, b.r * 1.45, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Dark iron artillery shell body
+            ctx.fillStyle = '#2d1c16';
+            ctx.strokeStyle = '#ff9836';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, b.r * 1.45, b.r * 0.85, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Bright hot nose core
+            ctx.fillStyle = '#fff4b8';
+            ctx.beginPath();
+            ctx.arc(b.r * 0.65, 0, b.r * 0.42, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else {
+            // Classic glowing magenta-orange bullet-hell orb with crisp white center
+            ctx.fillStyle = 'rgba(255, 58, 72, 0.36)';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r * 1.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ff4438';
+            ctx.strokeStyle = '#3a0c12';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#fff4d2';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r * 0.46, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    drawVfx(ctx) {
+      if (this.vfx.length === 0 && this.floats.length === 0) return;
+      ctx.save();
+      for (let i = 0; i < this.vfx.length; i++) {
+        const p = this.vfx[i];
+        const t = p.life / p.maxLife;
+        const inv = 1 - t;
+        if (p.kind === 'ring') {
+          const r = p.r0 + (p.r1 - p.r0) * (1 - inv * inv);
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = inv * 0.85;
+          ctx.lineWidth = 2 + inv * 4;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (p.kind === 'fire') {
+          ctx.globalAlpha = inv * 0.9;
+          ctx.fillStyle = t < 0.35 ? '#fff2b2' : t < 0.7 ? '#f78d2e' : '#b83424';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.45 + inv * 0.75), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.kind === 'smoke') {
+          ctx.globalAlpha = inv * 0.36;
+          ctx.fillStyle = '#383838';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.kind === 'spark') {
+          ctx.globalAlpha = inv;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * inv + 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // Floating damage numbers
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < this.floats.length; i++) {
+        const f = this.floats[i];
+        const inv = 1 - f.life / f.maxLife;
+        ctx.globalAlpha = Math.min(1, inv * 1.4);
+        ctx.font = '900 ' + Math.round(13 * f.scale) + 'px sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(12, 16, 22, 0.9)';
+        ctx.strokeText(f.text, f.x, f.y);
+        ctx.fillStyle = f.color;
+        ctx.fillText(f.text, f.x, f.y);
+      }
+      ctx.restore();
+    }
+  }
+
+  SB.Combat = {
+    CombatManager
+  };
+})(window.Skybirds = window.Skybirds || {});

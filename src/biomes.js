@@ -95,23 +95,24 @@
     }
 
     /**
-     * Sample continuous terrain fields at world coordinate (wx, wy).
+     * Sample continuous terrain fields into a caller-provided object to avoid GC churn.
      */
-    sample(wx, wy) {
-      // Scale for broad archipelago continents + intimate bays
+    sampleInto(wx, wy, out) {
       const baseScale = 0.00072;
-      const [qx, qy] = this.nWarp.warp2D(wx * 0.0009, wy * 0.0009, 260);
+      const qx = this.nWarp.noise(wx * 0.0009 + 5.2, wy * 0.0009 + 1.3) * 260;
+      const qy = this.nWarp.noise(wx * 0.0009 - 3.7, wy * 0.0009 + 9.2) * 260;
       const xw = wx + qx;
       const yw = wy + qy;
 
-      const continent = this.nElev.fbm2D(xw * baseScale, yw * baseScale, 4, 2.02, 0.5);
-      const islands = this.nDetail.fbm2D(xw * 0.0024 + 17.3, yw * 0.0024 - 9.1, 3, 2.1, 0.48);
-      const ridge = this.nRidge.ridged2D(xw * 0.0018 - 4.4, yw * 0.0018 + 11.7, 3, 2.1, 0.5);
+      const continent = this.nElev.fbm2D(xw * baseScale, yw * baseScale, 3, 2.02, 0.5);
+      const islands = this.nDetail.fbm2D(xw * 0.0024 + 17.3, yw * 0.0024 - 9.1, 2, 2.1, 0.48);
+      const ridge = this.nRidge.ridged2D(xw * 0.0018 - 4.4, yw * 0.0018 + 11.7, 2, 2.1, 0.5);
 
       // Gentle boost around spawn (0,0) so the player always starts over a dramatic archipelago
-      const spawnDist = Math.hypot(wx, wy);
-      const spawnArchipelago = Math.exp(-(spawnDist * spawnDist) / (950 * 950)) * 0.22
-        * (0.55 + 0.45 * Math.sin(Math.atan2(wy, wx) * 3 + 0.8));
+      const spawnDistSq = wx * wx + wy * wy;
+      const spawnArchipelago = spawnDistSq < 3600000
+        ? Math.exp(-spawnDistSq / 902500) * 0.22 * (0.55 + 0.45 * Math.sin(Math.atan2(wy, wx) * 3 + 0.8))
+        : 0;
 
       let elevation = continent * 0.62 + islands * 0.26 + ridge * 0.14 + spawnArchipelago;
 
@@ -119,10 +120,9 @@
       const micro = this.nDetail.noise(wx * 0.012, wy * 0.012) * 0.025;
       elevation = clamp(elevation + micro, 0, 1);
 
-      const moisture = this.nMoist.fbm2D(xw * 0.00062 + 41.2, yw * 0.00062 - 27.8, 3, 2.0, 0.5);
-      const temperature = this.nTemp.fbm2D(xw * 0.00052 - 19.6, yw * 0.00052 + 33.4, 3, 2.0, 0.5);
+      const moisture = this.nMoist.fbm2D(xw * 0.00062 + 41.2, yw * 0.00062 - 27.8, 2, 2.0, 0.5);
+      const temperature = this.nTemp.fbm2D(xw * 0.00052 - 19.6, yw * 0.00052 + 33.4, 2, 2.0, 0.5);
 
-      // Classify biome
       let biomeId;
       if (elevation < 0.475) {
         biomeId = 'ocean';
@@ -138,7 +138,27 @@
         biomeId = 'emerald';
       }
 
-      return { elevation, moisture, temperature, ridge, micro, biomeId };
+      out.elevation = elevation;
+      out.moisture = moisture;
+      out.temperature = temperature;
+      out.ridge = ridge;
+      out.micro = micro;
+      out.biomeId = biomeId;
+      return out;
+    }
+
+    /**
+     * Sample continuous terrain fields at world coordinate (wx, wy).
+     */
+    sample(wx, wy) {
+      return this.sampleInto(wx, wy, {
+        elevation: 0,
+        moisture: 0,
+        temperature: 0,
+        ridge: 0,
+        micro: 0,
+        biomeId: 'ocean'
+      });
     }
 
     /**

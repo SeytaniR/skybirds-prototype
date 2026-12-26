@@ -1,12 +1,15 @@
 (function (SB) {
   'use strict';
 
+  const { CHUNK_SIZE } = SB.World;
+
   /**
-   * Manages the brass-and-parchment HUD:
-   * - Circular minimap radar canvas (updates periodically to stay fast)
-   * - Biome banner transition when entering a new region
-   * - Boost pressure bar & touch boost button
-   * - Hide HUD (Concept Art / Photo Mode)
+   * High-performance HUD:
+   * - Circular minimap radar draws ALREADY-CACHED terrain chunks (ZERO per-frame noise sampling!)
+   * - Shows Crab Boss red diamond marker on radar (clamped to rim when outside radar range)
+   * - Boss HP bar + active ability telegraph pill
+   * - Player HP bar + live FPS counter
+   * - Victory / Defeat modal with instant Retry & Free Mode
    */
   class HUD {
     constructor(world, callbacks) {
@@ -20,6 +23,16 @@
       this.coordsEl = document.getElementById('hud-coords');
       this.seedEl = document.getElementById('hud-seed');
       this.speedEl = document.getElementById('hud-speed');
+      this.fpsEl = document.getElementById('hud-fps');
+
+      this.playerHpNum = document.getElementById('player-hp-num');
+      this.playerHpFill = document.getElementById('player-hp-fill');
+
+      this.bossHud = document.getElementById('boss-hud');
+      this.bossName = document.getElementById('boss-name');
+      this.bossHpText = document.getElementById('boss-hp-text');
+      this.bossHpFill = document.getElementById('boss-hp-fill');
+      this.bossStatePill = document.getElementById('boss-state-pill');
 
       this.bannerEl = document.getElementById('biome-banner');
       this.bannerName = document.getElementById('biome-name');
@@ -29,6 +42,9 @@
       this.welcomeEl = document.getElementById('welcome-toast');
       this.boostFill = document.getElementById('boost-fill');
       this.boostBtn = document.getElementById('btn-boost');
+      this.fireBtn = document.getElementById('btn-fire');
+
+      this.btnCombat = document.getElementById('btn-combat');
       this.btnAudio = document.getElementById('btn-audio');
       this.btnSteer = document.getElementById('btn-steer');
       this.btnZoom = document.getElementById('btn-zoom');
@@ -36,19 +52,30 @@
       this.btnHide = document.getElementById('btn-hide');
       this.btnShowFab = document.getElementById('btn-show-hud');
 
+      this.resultModal = document.getElementById('result-modal');
+      this.resultTitle = document.getElementById('result-title');
+      this.resultSub = document.getElementById('result-sub');
+      this.btnRetry = document.getElementById('btn-retry');
+      this.btnFreeMode = document.getElementById('btn-freemode');
+
       this.currentBiomeId = null;
       this.mapTimer = 0;
-      this.mapImg = null;
-      this.mapSize = 96;
-      this.mapSampleCanvas = document.createElement('canvas');
-      this.mapSampleCanvas.width = 48;
-      this.mapSampleCanvas.height = 48;
-      this.mapSampleCtx = this.mapSampleCanvas.getContext('2d');
+      this.lastHp = -1;
+      this.lastBossHp = -1;
+      this.lastBossState = '';
 
       this._bindButtons();
     }
 
     _bindButtons() {
+      if (this.btnCombat) {
+        this.btnCombat.addEventListener('click', () => {
+          if (this.callbacks.onToggleCombat) {
+            const on = this.callbacks.onToggleCombat();
+            this.setCombatLabel(on);
+          }
+        });
+      }
       if (this.btnAudio) {
         this.btnAudio.addEventListener('click', () => {
           const on = this.callbacks.onToggleAudio ? this.callbacks.onToggleAudio() : false;
@@ -79,8 +106,16 @@
       if (this.btnShowFab) {
         this.btnShowFab.addEventListener('click', () => this.toggleHidden());
       }
-
-      // Dedicated touch/mouse boost button
+      if (this.fireBtn) {
+        this.fireBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (this.callbacks.onToggleAutoFire) {
+            const on = this.callbacks.onToggleAutoFire();
+            this.setAutoFireLabel(on);
+          }
+        });
+      }
       if (this.boostBtn) {
         const down = (e) => {
           e.preventDefault();
@@ -99,12 +134,36 @@
         this.boostBtn.addEventListener('pointerleave', up);
         this.boostBtn.addEventListener('pointercancel', up);
       }
+      if (this.btnRetry) {
+        this.btnRetry.addEventListener('click', () => {
+          this.hideResult();
+          if (this.callbacks.onRetry) this.callbacks.onRetry();
+        });
+      }
+      if (this.btnFreeMode) {
+        this.btnFreeMode.addEventListener('click', () => {
+          this.hideResult();
+          if (this.callbacks.onFreeMode) this.callbacks.onFreeMode();
+        });
+      }
+    }
+
+    setCombatLabel(on) {
+      if (!this.btnCombat) return;
+      this.btnCombat.textContent = on ? 'Chefe: ON' : 'Chefe: OFF';
+      this.btnCombat.classList.toggle('combat-on', on);
     }
 
     setAudioLabel(on) {
       if (!this.btnAudio) return;
       this.btnAudio.textContent = on ? 'Som: ON' : 'Som: OFF';
       this.btnAudio.classList.toggle('active', on);
+    }
+
+    setAutoFireLabel(on) {
+      if (!this.fireBtn) return;
+      this.fireBtn.innerHTML = on ? 'TIRO<br>AUTO' : 'TIRO<br>MANUAL';
+      this.fireBtn.classList.toggle('active', on);
     }
 
     setZoomLabel(z) {
@@ -133,15 +192,30 @@
       this.bannerName.style.color = biome.accent;
       this.bannerSub.textContent = biome.subtitle;
       this.bannerEl.classList.add('show');
-      this.bannerTimer = isInitial ? 4.2 : 3.2;
+      this.bannerTimer = isInitial ? 3.2 : 2.8;
     }
 
-    update(dt, aircraft, biome) {
-      // Biome transition detection
+    showResult(victory) {
+      if (!this.resultModal) return;
+      this.resultTitle.textContent = victory ? 'VITÓRIA!' : 'ABATIDO!';
+      this.resultTitle.classList.toggle('defeat', !victory);
+      this.resultSub.textContent = victory
+        ? 'O Caranguejo de Ferro foi destruído nos céus do arquipélago!'
+        : 'O Albatroz Mk.I foi abatido. Tente desviar do gancho e da mira laser!';
+      this.resultModal.classList.add('visible');
+    }
+
+    hideResult() {
+      if (this.resultModal) this.resultModal.classList.remove('visible');
+    }
+
+    update(dt, aircraft, boss, biome, fps) {
       if (biome && biome.id !== this.currentBiomeId) {
         const isFirst = this.currentBiomeId === null;
         this.currentBiomeId = biome.id;
-        this.showBiome(biome, isFirst);
+        if (!isFirst || !boss || !boss.active) {
+          this.showBiome(biome, isFirst);
+        }
         if (!isFirst && this.callbacks.onBiomeChange) {
           this.callbacks.onBiomeChange(biome);
         }
@@ -154,84 +228,133 @@
         }
       }
 
+      // Throttle text DOM writes cleanly
       if (this.coordsEl) {
-        const cx = Math.round(aircraft.x / 10);
-        const cy = Math.round(-aircraft.y / 10);
-        this.coordsEl.textContent = cx + 'E  ' + cy + 'N';
+        this.coordsEl.textContent = Math.round(aircraft.x / 10) + 'E ' + Math.round(-aircraft.y / 10) + 'N';
+      }
+      if (this.speedEl) {
+        this.speedEl.textContent = Math.round(aircraft.speed * 0.62) + ' kt';
+      }
+      if (this.fpsEl && typeof fps === 'number') {
+        this.fpsEl.textContent = Math.round(fps) + ' FPS';
+        this.fpsEl.style.color = fps >= 50 ? '#8fe898' : fps >= 35 ? '#ffd466' : '#ff7b66';
       }
 
-      if (this.speedEl) {
-        const knots = Math.round(aircraft.speed * 0.62);
-        this.speedEl.textContent = knots + ' kt';
+      // Player HP bar
+      const pHp = Math.ceil(aircraft.hp);
+      if (pHp !== this.lastHp) {
+        this.lastHp = pHp;
+        if (this.playerHpNum) this.playerHpNum.textContent = pHp + '/' + aircraft.maxHp;
+        if (this.playerHpFill) {
+          const pct = Math.max(0, (aircraft.hp / aircraft.maxHp) * 100);
+          this.playerHpFill.style.width = pct + '%';
+          this.playerHpFill.classList.toggle('low', pct <= 35);
+        }
+      }
+
+      // Boss HP bar
+      if (this.bossHud) {
+        const showBoss = boss && boss.active && !boss.defeated;
+        this.bossHud.classList.toggle('visible', showBoss);
+        if (showBoss) {
+          const bHp = Math.ceil(boss.hp);
+          if (bHp !== this.lastBossHp) {
+            this.lastBossHp = bHp;
+            if (this.bossHpText) this.bossHpText.textContent = bHp + '/' + boss.maxHp;
+            if (this.bossHpFill) {
+              this.bossHpFill.style.width = Math.max(0, (boss.hp / boss.maxHp) * 100) + '%';
+            }
+          }
+          const st = boss.getStateLabel();
+          if (st.text !== this.lastBossState && this.bossStatePill) {
+            this.lastBossState = st.text;
+            this.bossStatePill.textContent = st.text;
+            this.bossStatePill.classList.toggle('danger', st.danger);
+          }
+        }
       }
 
       if (this.boostFill) {
-        const pct = Math.round(aircraft.boostFuel * 100);
-        this.boostFill.style.width = pct + '%';
+        this.boostFill.style.width = Math.round(aircraft.boostFuel * 100) + '%';
         this.boostFill.classList.toggle('boosting', aircraft.boosting);
       }
 
-      // Refresh minimap radar ~10x/second
+      // Refresh minimap radar ~6x/second using already-cached terrain chunks (ZERO noise calls!)
       this.mapTimer += dt;
-      if (this.mapTimer >= 0.1 && this.minimapCtx && !this.hidden) {
+      if (this.mapTimer >= 0.16 && this.minimapCtx && !this.hidden) {
         this.mapTimer = 0;
-        this._renderMinimap(aircraft);
+        this._renderMinimap(aircraft, boss);
       }
     }
 
-    _renderMinimap(aircraft) {
+    _renderMinimap(aircraft, boss) {
       const mctx = this.minimapCtx;
       const w = this.minimapCanvas.width;
       const h = this.minimapCanvas.height;
-      const n = 48;
-      const span = 2600; // world units covered by radar diameter
-      const step = span / n;
-      const x0 = aircraft.x - span * 0.5;
-      const y0 = aircraft.y - span * 0.5;
-
-      const sctx = this.mapSampleCtx;
-      const img = sctx.createImageData(n, n);
-      const data = img.data;
-
-      for (let gy = 0; gy < n; gy++) {
-        const wy = y0 + (gy + 0.5) * step;
-        for (let gx = 0; gx < n; gx++) {
-          const wx = x0 + (gx + 0.5) * step;
-          const s = this.world.sample(wx, wy);
-          const rgb = this.world.gen.getColor(s);
-          const idx = (gy * n + gx) * 4;
-          data[idx] = rgb[0];
-          data[idx + 1] = rgb[1];
-          data[idx + 2] = rgb[2];
-          data[idx + 3] = 255;
-        }
-      }
-      sctx.putImageData(img, 0, 0);
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const span = 2400;
+      const scale = w / span;
 
       mctx.clearRect(0, 0, w, h);
       mctx.save();
       mctx.beginPath();
-      mctx.arc(w * 0.5, h * 0.5, w * 0.5, 0, Math.PI * 2);
+      mctx.arc(cx, cy, cx, 0, Math.PI * 2);
       mctx.clip();
 
-      mctx.imageSmoothingEnabled = true;
-      mctx.drawImage(this.mapSampleCanvas, 0, 0, w, h);
+      // Cobalt ocean base
+      mctx.fillStyle = '#124670';
+      mctx.fillRect(0, 0, w, h);
 
-      // Subtle compass radar rings
-      mctx.strokeStyle = 'rgba(244, 224, 174, 0.28)';
+      // Composite already-baked terrain chunk canvases scaled down (super fast!)
+      const halfSpan = span * 0.5;
+      const drawChunkSize = CHUNK_SIZE * scale + 0.6;
+      this.world.cache.forEach((chunk) => {
+        const wx = chunk.cx * CHUNK_SIZE;
+        const wy = chunk.cy * CHUNK_SIZE;
+        if (wx + CHUNK_SIZE < aircraft.x - halfSpan || wx > aircraft.x + halfSpan) return;
+        if (wy + CHUNK_SIZE < aircraft.y - halfSpan || wy > aircraft.y + halfSpan) return;
+        const sx = (wx - aircraft.x) * scale + cx;
+        const sy = (wy - aircraft.y) * scale + cy;
+        mctx.drawImage(chunk.canvas, sx, sy, drawChunkSize, drawChunkSize);
+      });
+
+      // Radar ring
+      mctx.strokeStyle = 'rgba(244, 224, 174, 0.30)';
       mctx.lineWidth = 1;
       mctx.beginPath();
-      mctx.arc(w * 0.5, h * 0.5, w * 0.28, 0, Math.PI * 2);
+      mctx.arc(cx, cy, cx * 0.56, 0, Math.PI * 2);
       mctx.stroke();
 
-      // Cardinal N tick
+      // N indicator
       mctx.fillStyle = '#fff1c9';
       mctx.font = 'bold 9px sans-serif';
       mctx.textAlign = 'center';
-      mctx.fillText('N', w * 0.5, 11);
+      mctx.fillText('N', cx, 11);
 
-      // Player aircraft chevron at center
-      mctx.translate(w * 0.5, h * 0.5);
+      // Crab Boss marker (red diamond, clamped to rim if outside radar radius)
+      if (boss && boss.active && !boss.defeated) {
+        let bx = (boss.x - aircraft.x) * scale;
+        let by = (boss.y - aircraft.y) * scale;
+        const d = Math.hypot(bx, by);
+        const maxR = cx - 7;
+        if (d > maxR) {
+          bx = (bx / d) * maxR;
+          by = (by / d) * maxR;
+        }
+        mctx.save();
+        mctx.translate(cx + bx, cy + by);
+        mctx.rotate(Math.PI * 0.25);
+        mctx.fillStyle = '#ff4438';
+        mctx.strokeStyle = '#fff2c2';
+        mctx.lineWidth = 1.4;
+        mctx.fillRect(-4.2, -4.2, 8.4, 8.4);
+        mctx.strokeRect(-4.2, -4.2, 8.4, 8.4);
+        mctx.restore();
+      }
+
+      // Player chevron
+      mctx.translate(cx, cy);
       mctx.rotate(aircraft.angle);
       mctx.fillStyle = '#ff4d42';
       mctx.strokeStyle = '#fff3d1';

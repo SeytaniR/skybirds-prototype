@@ -1,12 +1,6 @@
 (function (SB) {
   'use strict';
 
-  /**
-   * Unified Mobile-First + Desktop input manager.
-   * - Touch: floating virtual thumbstick on left 65% of canvas
-   * - Keyboard: WASD / Arrows (360° directional flight), Shift/Space for Boost
-   * - Mouse Follow (optional toggle): bank smoothly toward cursor
-   */
   class Controls {
     constructor(canvas, callbacks) {
       this.canvas = canvas;
@@ -17,8 +11,8 @@
       this.mouseX = window.innerWidth * 0.5;
       this.mouseY = window.innerHeight * 0.5;
       this.mouseInside = false;
+      this.mouseDown = false;
 
-      // Floating touch thumbstick
       this.stick = {
         active: false,
         id: null,
@@ -49,18 +43,13 @@
           e.preventDefault();
         }
         this.keys.add(k);
-        if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow') || k === ' ') {
+        if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow') || k === ' ' || k === 'shift') {
           this._markInteracted();
         }
-        if (k === 'h' && this.callbacks.onToggleHud) {
-          this.callbacks.onToggleHud();
-        }
-        if (k === 'm' && this.callbacks.onToggleAudio) {
-          this.callbacks.onToggleAudio();
-        }
-        if (k === 'r' && this.callbacks.onNewSeed) {
-          this.callbacks.onNewSeed();
-        }
+        if (k === 'h' && this.callbacks.onToggleHud) this.callbacks.onToggleHud();
+        if (k === 'm' && this.callbacks.onToggleAudio) this.callbacks.onToggleAudio();
+        if (k === 'r' && this.callbacks.onNewSeed) this.callbacks.onNewSeed();
+        if (k === 'f' && this.callbacks.onToggleAutoFire) this.callbacks.onToggleAutoFire();
       });
 
       window.addEventListener('keyup', (e) => {
@@ -70,16 +59,27 @@
       window.addEventListener('blur', () => {
         this.keys.clear();
         this.touchBoost = false;
+        this.mouseDown = false;
         this.stick.active = false;
         this.stick.id = null;
       });
 
-      // Mouse follow & wheel zoom
       this.canvas.addEventListener('mousemove', (e) => {
         this.mouseX = e.clientX;
         this.mouseY = e.clientY;
         this.mouseInside = true;
         if (this.steerMode === 'mouse') this._markInteracted();
+      });
+
+      this.canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {
+          this.mouseDown = true;
+          this._markInteracted();
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        this.mouseDown = false;
       });
 
       this.canvas.addEventListener('mouseleave', () => {
@@ -93,7 +93,6 @@
         }
       }, { passive: false });
 
-      // Touch controls: floating thumbstick on canvas
       this.canvas.addEventListener('touchstart', (e) => {
         e.preventDefault();
         this._markInteracted();
@@ -153,16 +152,12 @@
       return this.steerMode;
     }
 
-    /**
-     * Returns normalized flight intent for the aircraft.
-     */
     getInput(viewW, viewH, planeScreenX, planeScreenY) {
       let dirX = 0;
       let dirY = 0;
       let hasTargetDir = false;
       let magnitude = 1.0;
 
-      // 1. Touch floating thumbstick takes priority when active
       if (this.stick.active) {
         const dx = this.stick.curX - this.stick.originX;
         const dy = this.stick.curY - this.stick.originY;
@@ -175,7 +170,6 @@
         }
       }
 
-      // 2. Keyboard WASD / Arrow keys (directional 360° steering)
       if (!hasTargetDir) {
         let kx = 0;
         let ky = 0;
@@ -192,7 +186,6 @@
         }
       }
 
-      // 3. Optional Mouse Follow steering
       if (!hasTargetDir && this.steerMode === 'mouse' && this.mouseInside) {
         const refX = typeof planeScreenX === 'number' ? planeScreenX : viewW * 0.5;
         const refY = typeof planeScreenY === 'number' ? planeScreenY : viewH * 0.5;
@@ -207,7 +200,8 @@
         }
       }
 
-      const boost = this.touchBoost || this.keys.has('shift') || this.keys.has(' ');
+      const boost = this.touchBoost || this.keys.has('shift');
+      const fire = this.keys.has(' ') || this.mouseDown;
 
       return {
         hasTargetDir,
@@ -215,18 +209,15 @@
         dirY,
         magnitude,
         turnAxis: 0,
-        boost
+        boost,
+        fire
       };
     }
 
-    /**
-     * Draw dieselpunk brass virtual thumbstick on canvas when touching.
-     */
     drawThumbstick(ctx) {
       if (!this.stick.active) return;
       const { originX, originY, curX, curY, maxR } = this.stick;
       ctx.save();
-      // Outer ring
       ctx.fillStyle = 'rgba(20, 28, 36, 0.34)';
       ctx.strokeStyle = 'rgba(224, 184, 102, 0.72)';
       ctx.lineWidth = 2;
@@ -235,7 +226,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Inner brass crosshair
       ctx.strokeStyle = 'rgba(224, 184, 102, 0.28)';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -245,8 +235,7 @@
       ctx.lineTo(originX, originY + 10);
       ctx.stroke();
 
-      // Thumb knob
-      ctx.fillStyle = 'rgba(240, 198, 112, 0.85)';
+      ctx.fillStyle = 'rgba(240, 198, 112, 0.88)';
       ctx.strokeStyle = '#3c2a14';
       ctx.lineWidth = 2;
       ctx.beginPath();

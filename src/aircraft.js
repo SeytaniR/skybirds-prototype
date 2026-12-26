@@ -3,9 +3,6 @@
 
   const { clamp, lerp } = SB.Noise;
 
-  /**
-   * Shortest signed angle delta in (-PI, PI].
-   */
   function angleDiff(from, to) {
     let d = (to - from) % (Math.PI * 2);
     if (d > Math.PI) d -= Math.PI * 2;
@@ -14,34 +11,50 @@
   }
 
   class Aircraft {
-    constructor(x = 0, y = 0) {
-      this.x = x;
-      this.y = y;
-      this.angle = -Math.PI * 0.28; // Scenic NE heading
-      this.speed = 185;
-      this.cruiseSpeed = 195;
-      this.boostSpeed = 375;
-      this.minSpeed = 95;
+    constructor(x, y, sprites) {
+      this.x = x || 0;
+      this.y = y || 0;
+      this.sprites = sprites;
+      this.angle = -Math.PI * 0.25;
+      this.speed = 195;
+      this.cruiseSpeed = 205;
+      this.boostSpeed = 400;
+      this.minSpeed = 105;
+
+      this.drawSize = 78;
+      this.hitboxRadius = 11; // Fair Steambirds-style tight core hitbox!
+
+      this.maxHp = 100;
+      this.hp = this.maxHp;
+      this.invulnTimer = 0;
+      this.flashAlpha = 0;
+      this.kbVx = 0;
+      this.kbVy = 0;
+      this.hooked = false;
 
       this.bank = 0; // -1 (left) to +1 (right)
-      this.propPhase = 0;
-      this.altitude = 1.0; // Visual bobbing multiplier
-      this.boostFuel = 1.0; // 0..1 steam pressure
+      this.altitude = 1.0;
+      this.boostFuel = 1.0;
       this.boosting = false;
-      this.boostHeat = 0; // 0..1 visual afterburner glow
+      this.boostHeat = 0;
 
-      // Ribbon contrails (left & right wingtips)
+      // Weapon
+      this.fireCooldown = 0;
+      this.fireInterval = 0.14;
+      this.autoFire = true;
+
+      // Wingtip contrails
       this.trailL = [];
       this.trailR = [];
-      this.maxTrail = 28;
+      this.maxTrail = 20;
 
-      // Exhaust steam / flame particles
+      // Exhaust steam / afterburner particles
       this.particles = [];
 
-      // Fluttering red aviator scarf Verlet trail (world space)
+      // Fluttering red aviator scarf
       this.scarf = [];
-      for (let i = 0; i < 8; i++) {
-        this.scarf.push({ x: x - i * 4, y: y });
+      for (let i = 0; i < 7; i++) {
+        this.scarf.push({ x: this.x - i * 4, y: this.y });
       }
       this.time = 0;
       this.spawnTimer = 0;
@@ -50,11 +63,18 @@
     reset(x = 0, y = 0) {
       this.x = x;
       this.y = y;
-      this.angle = -Math.PI * 0.28;
+      this.angle = -Math.PI * 0.25;
       this.bank = 0;
+      this.hp = this.maxHp;
+      this.invulnTimer = 0;
+      this.flashAlpha = 0;
+      this.kbVx = 0;
+      this.kbVy = 0;
+      this.hooked = false;
       this.boostFuel = 1.0;
       this.boosting = false;
       this.boostHeat = 0;
+      this.fireCooldown = 0;
       this.trailL.length = 0;
       this.trailR.length = 0;
       this.particles.length = 0;
@@ -64,128 +84,168 @@
       }
     }
 
-    update(dt, input) {
-      this.time += dt;
+    applyKnockback(vx, vy) {
+      this.kbVx += vx;
+      this.kbVy += vy;
+    }
 
-      // Determine desired heading / turn rate
-      let turnRate = 0;
-      const maxTurn = this.boosting ? 2.8 : 3.35;
-
-      if (input.hasTargetDir) {
-        const targetAngle = Math.atan2(input.dirY, input.dirX);
-        const diff = angleDiff(this.angle, targetAngle);
-        turnRate = clamp(diff * 6.0, -maxTurn, maxTurn);
-      } else if (input.turnAxis) {
-        turnRate = clamp(input.turnAxis, -1, 1) * maxTurn;
+    takeDamage(amount, srcX, srcY, combat, audio, label) {
+      if (this.invulnTimer > 0 || this.hp <= 0) return false;
+      this.hp = Math.max(0, this.hp - amount);
+      this.invulnTimer = 0.65;
+      this.flashAlpha = 0.85;
+      if (combat) {
+        combat.spawnSparks(this.x, this.y, 10, '#ff8e4a', 70, 210);
+        combat.spawnFloatText(this.x, this.y - 24, label || ('-' + amount), '#ff7866', 1.05);
+        combat.addShake(7.5, 0.25);
       }
+      if (audio) audio.playPlayerHit();
+      if (this.hp <= 0 && combat) {
+        combat.spawnExplosion(this.x, this.y, 1.25);
+        if (audio) audio.playExplosion(1.1);
+      }
+      return true;
+    }
 
-      this.angle += turnRate * dt;
+    update(dt, input, boss, combat, audio) {
+      this.time += dt;
+      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      this.flashAlpha = Math.max(0, this.flashAlpha - dt * 5.0);
 
-      // Visual wing banking follows turn rate smoothly
-      const targetBank = clamp(turnRate / maxTurn, -1, 1);
-      this.bank = lerp(this.bank, targetBank, Math.min(1, dt * 8.5));
+      // Decay knockback velocity smoothly
+      this.kbVx *= Math.pow(0.02, dt);
+      this.kbVy *= Math.pow(0.02, dt);
 
-      // Boost / steam pressure management
-      const wantBoost = input.boost && (this.boostFuel > 0.05 || (this.boosting && this.boostFuel > 0));
-      if (wantBoost) {
-        this.boosting = true;
-        this.boostFuel = Math.max(0, this.boostFuel - dt * 0.34);
+      // If hooked by Crab Boss, plane is dragged by boss while still letting player aim/shoot!
+      if (!this.hooked) {
+        let turnRate = 0;
+        const maxTurn = this.boosting ? 3.05 : 3.65;
+
+        if (input.hasTargetDir) {
+          const targetAngle = Math.atan2(input.dirY, input.dirX);
+          const diff = angleDiff(this.angle, targetAngle);
+          turnRate = clamp(diff * 6.5, -maxTurn, maxTurn);
+        } else if (input.turnAxis) {
+          turnRate = clamp(input.turnAxis, -1, 1) * maxTurn;
+        }
+
+        this.angle += turnRate * dt;
+
+        const targetBank = clamp(turnRate / maxTurn, -1, 1);
+        this.bank = lerp(this.bank, targetBank, Math.min(1, dt * 10));
+
+        const wantBoost = input.boost && (this.boostFuel > 0.05 || (this.boosting && this.boostFuel > 0));
+        if (wantBoost) {
+          this.boosting = true;
+          this.boostFuel = Math.max(0, this.boostFuel - dt * 0.34);
+        } else {
+          this.boosting = false;
+          this.boostFuel = Math.min(1, this.boostFuel + dt * 0.28);
+        }
+        this.boostHeat = lerp(this.boostHeat, this.boosting ? 1 : 0, Math.min(1, dt * 10));
+
+        const throttle = input.hasTargetDir ? clamp(0.68 + input.magnitude * 0.42, 0.62, 1.08) : 1.0;
+        const targetSpeed = this.boosting
+          ? this.boostSpeed
+          : Math.max(this.minSpeed, this.cruiseSpeed * throttle);
+        this.speed = lerp(this.speed, targetSpeed, Math.min(1, dt * 5.8));
+
+        this.x += (Math.cos(this.angle) * this.speed + this.kbVx) * dt;
+        this.y += (Math.sin(this.angle) * this.speed + this.kbVy) * dt;
       } else {
         this.boosting = false;
-        this.boostFuel = Math.min(1, this.boostFuel + dt * 0.24);
+        this.boostHeat = 0;
+        this.bank = Math.sin(this.time * 36) * 0.6;
       }
-      this.boostHeat = lerp(this.boostHeat, this.boosting ? 1 : 0, Math.min(1, dt * 10));
 
-      // Throttle & speed
-      const throttle = input.hasTargetDir ? clamp(0.65 + input.magnitude * 0.45, 0.6, 1.08) : 1.0;
-      const targetSpeed = this.boosting
-        ? this.boostSpeed
-        : Math.max(this.minSpeed, this.cruiseSpeed * throttle);
-      this.speed = lerp(this.speed, targetSpeed, Math.min(1, dt * 5.2));
+      // Auto-fire or manual twin wing cannons when boss is active & alive
+      this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+      const bossAlive = boss && boss.active && !boss.defeated && boss.hp > 0;
+      const shouldFire = this.hp > 0 && combat && bossAlive && (this.autoFire || input.fire);
+      if (shouldFire && this.fireCooldown <= 0) {
+        const dx = boss.x - this.x;
+        const dy = boss.y - this.y;
+        const dist = Math.hypot(dx, dy);
+        if (!this.autoFire || dist < 680) {
+          this._fireCannons(boss, combat, audio);
+          this.fireCooldown = this.fireInterval;
+        }
+      }
 
-      // Move forward
-      const vx = Math.cos(this.angle) * this.speed;
-      const vy = Math.sin(this.angle) * this.speed;
-      this.x += vx * dt;
-      this.y += vy * dt;
+      // Gentle altitude float
+      this.altitude = 1.0 + Math.sin(this.time * 2.2) * 0.03 + this.boostHeat * 0.05;
 
-      // Gentle altitude float & propeller spin
-      this.altitude = 1.0 + Math.sin(this.time * 1.9) * 0.035 + this.boostHeat * 0.06;
-      this.propPhase += dt * (this.boosting ? 76 : 48);
-
-      // Wingtip world coordinates (foreshortened when banking)
       const cosA = Math.cos(this.angle);
       const sinA = Math.sin(this.angle);
       const perpX = -sinA;
       const perpY = cosA;
-      const bankSpan = 1 - Math.abs(this.bank) * 0.24;
-      const tipSpan = 26 * bankSpan;
+      const tipSpan = 28 * (1 - Math.abs(this.bank) * 0.14);
 
-      const lx = this.x + perpX * -tipSpan - cosA * 1;
-      const ly = this.y + perpY * -tipSpan - sinA * 1;
-      const rx = this.x + perpX * tipSpan - cosA * 1;
-      const ry = this.y + perpY * tipSpan - sinA * 1;
-
-      this.trailL.unshift({ x: lx, y: ly, a: Math.abs(this.bank) * 0.65 + this.boostHeat * 0.5 + 0.14 });
-      this.trailR.unshift({ x: rx, y: ry, a: Math.abs(this.bank) * 0.65 + this.boostHeat * 0.5 + 0.14 });
+      this.trailL.unshift({
+        x: this.x - perpX * tipSpan - cosA * 4,
+        y: this.y - perpY * tipSpan - sinA * 4,
+        a: Math.abs(this.bank) * 0.55 + this.boostHeat * 0.48 + 0.12
+      });
+      this.trailR.unshift({
+        x: this.x + perpX * tipSpan - cosA * 4,
+        y: this.y + perpY * tipSpan - sinA * 4,
+        a: Math.abs(this.bank) * 0.55 + this.boostHeat * 0.48 + 0.12
+      });
       if (this.trailL.length > this.maxTrail) this.trailL.pop();
       if (this.trailR.length > this.maxTrail) this.trailR.pop();
 
-      // Update fluttering red aviator scarf behind open cockpit
-      const neckX = this.x - cosA * 3.5;
-      const neckY = this.y - sinA * 3.5;
+      // Update fluttering red aviator scarf
+      const neckX = this.x - cosA * 5;
+      const neckY = this.y - sinA * 5;
       this.scarf[0].x = neckX;
       this.scarf[0].y = neckY;
 
-      const segLen = 3.8 + this.boostHeat * 1.1;
-      const windFlutter = Math.sin(this.time * (this.boosting ? 26 : 15)) * (1.8 + this.boostHeat * 1.4);
+      const segLen = 3.8 + this.boostHeat * 1.0;
+      const flutter = Math.sin(this.time * (this.boosting ? 26 : 16)) * (1.8 + this.boostHeat * 1.3);
       for (let i = 1; i < this.scarf.length; i++) {
         const prev = this.scarf[i - 1];
         const curr = this.scarf[i];
-        // Blow gently backward along aircraft tail + sinusoidal wave
-        curr.x -= cosA * (this.speed * 0.24 * dt) - perpX * (windFlutter * i * 0.22 * dt * 6);
-        curr.y -= sinA * (this.speed * 0.24 * dt) - perpY * (windFlutter * i * 0.22 * dt * 6);
+        curr.x -= cosA * (this.speed * 0.24 * dt) - perpX * (flutter * i * 0.22 * dt * 6);
+        curr.y -= sinA * (this.speed * 0.24 * dt) - perpY * (flutter * i * 0.22 * dt * 6);
         const ddx = curr.x - prev.x;
         const ddy = curr.y - prev.y;
-        const dist = Math.hypot(ddx, ddy) || 0.001;
-        curr.x = prev.x + (ddx / dist) * segLen;
-        curr.y = prev.y + (ddy / dist) * segLen;
+        const d = Math.hypot(ddx, ddy) || 0.001;
+        curr.x = prev.x + (ddx / d) * segLen;
+        curr.y = prev.y + (ddy / d) * segLen;
       }
 
       // Emit exhaust steam / afterburner sparks
       this.spawnTimer += dt;
-      const interval = this.boosting ? 0.018 : 0.055;
-      while (this.spawnTimer >= interval) {
-        this.spawnTimer -= interval;
-        const tailX = this.x - cosA * 22;
-        const tailY = this.y - sinA * 22;
-        const jitter = (Math.random() - 0.5) * 4;
+      const interval = this.boosting ? 0.03 : 0.08;
+      if (this.spawnTimer >= interval && this.particles.length < 48) {
+        this.spawnTimer = 0;
+        const tailX = this.x - cosA * 26;
+        const tailY = this.y - sinA * 26;
         if (this.boosting) {
           this.particles.push({
-            x: tailX + perpX * jitter,
-            y: tailY + perpY * jitter,
-            vx: -cosA * (75 + Math.random() * 55) + perpX * (Math.random() - 0.5) * 28,
-            vy: -sinA * (75 + Math.random() * 55) + perpY * (Math.random() - 0.5) * 28,
+            x: tailX + perpX * (Math.random() < 0.5 ? -8 : 8),
+            y: tailY + perpY * (Math.random() < 0.5 ? -8 : 8),
+            vx: -cosA * 90 + (Math.random() - 0.5) * 28,
+            vy: -sinA * 90 + (Math.random() - 0.5) * 28,
             life: 0,
-            maxLife: 0.26 + Math.random() * 0.16,
-            size: 4 + Math.random() * 4.5,
-            kind: Math.random() < 0.55 ? 'flame' : 'spark'
+            maxLife: 0.26,
+            size: 4 + Math.random() * 3,
+            kind: 'spark'
           });
         } else {
           this.particles.push({
-            x: tailX + perpX * (Math.random() < 0.5 ? -5 : 5),
-            y: tailY + perpY * (Math.random() < 0.5 ? -5 : 5),
+            x: tailX + perpX * (Math.random() < 0.5 ? -6 : 6),
+            y: tailY + perpY * (Math.random() < 0.5 ? -6 : 6),
             vx: -cosA * 18 + (Math.random() - 0.5) * 14,
             vy: -sinA * 18 + (Math.random() - 0.5) * 14,
             life: 0,
-            maxLife: 0.45 + Math.random() * 0.25,
-            size: 2.5 + Math.random() * 2.5,
+            maxLife: 0.42,
+            size: 3 + Math.random() * 2,
             kind: 'smoke'
           });
         }
       }
 
-      // Age particles
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const p = this.particles[i];
         p.life += dt;
@@ -195,15 +255,32 @@
         }
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        if (p.kind === 'smoke') {
-          p.size += dt * 7.5;
-        }
+        if (p.kind === 'smoke') p.size += dt * 7;
       }
     }
 
-    drawContrails(ctx) {
-      this._drawRibbon(ctx, this.trailL);
-      this._drawRibbon(ctx, this.trailR);
+    _fireCannons(boss, combat, audio) {
+      let aimAngle = this.angle;
+      // Subtle ±22° smart gimbal assist toward nearby boss so mobile flying & shooting feels awesome!
+      if (boss && boss.active && !boss.defeated) {
+        const toBoss = Math.atan2(boss.y - this.y, boss.x - this.x);
+        const diff = angleDiff(this.angle, toBoss);
+        if (Math.abs(diff) < 0.65) {
+          aimAngle = this.angle + clamp(diff, -0.38, 0.38);
+        }
+      }
+
+      const cosA = Math.cos(this.angle);
+      const sinA = Math.sin(this.angle);
+      const perpX = -sinA;
+      const perpY = cosA;
+
+      for (const side of [-11, 11]) {
+        const mx = this.x + cosA * 16 + perpX * side;
+        const my = this.y + sinA * 16 + perpY * side;
+        combat.spawnPlayerBullet(mx, my, aimAngle, 740, 12);
+      }
+      if (audio) audio.playPlayerShoot();
     }
 
     _drawRibbon(ctx, pts) {
@@ -214,12 +291,12 @@
         const t = 1 - i / pts.length;
         const p0 = pts[i];
         const p1 = pts[i + 1];
-        const alpha = p0.a * t * 0.52;
-        if (alpha < 0.015) continue;
+        const alpha = p0.a * t * 0.45;
+        if (alpha < 0.02) continue;
         ctx.strokeStyle = this.boostHeat > 0.35
           ? 'rgba(255, 244, 210, ' + alpha.toFixed(3) + ')'
           : 'rgba(244, 250, 255, ' + alpha.toFixed(3) + ')';
-        ctx.lineWidth = 1.2 + t * (2.6 + this.boostHeat * 1.4);
+        ctx.lineWidth = 1.2 + t * 2.5;
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y);
         ctx.lineTo(p1.x, p1.y);
@@ -229,55 +306,20 @@
     }
 
     drawParticles(ctx) {
+      if (this.particles.length === 0) return;
       ctx.save();
       for (let i = 0; i < this.particles.length; i++) {
         const p = this.particles[i];
-        const t = p.life / p.maxLife;
-        const inv = 1 - t;
+        const inv = 1 - p.life / p.maxLife;
         if (p.kind === 'smoke') {
-          ctx.fillStyle = 'rgba(232, 232, 224, ' + (inv * 0.32).toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (p.kind === 'flame') {
-          ctx.fillStyle = t < 0.4
-            ? 'rgba(255, 238, 150, ' + (inv * 0.9).toFixed(3) + ')'
-            : 'rgba(244, 122, 42, ' + (inv * 0.72).toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * (0.45 + inv * 0.7), 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillStyle = 'rgba(232, 232, 224, ' + (inv * 0.30).toFixed(3) + ')';
         } else {
-          ctx.fillStyle = 'rgba(255, 200, 96, ' + (inv * 0.95).toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * 0.38, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillStyle = 'rgba(255, 212, 102, ' + (inv * 0.9).toFixed(3) + ')';
         }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (p.kind === 'spark' ? inv : 1), 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.restore();
-    }
-
-    drawShadow(ctx) {
-      const bankSpan = 1 - Math.abs(this.bank) * 0.25;
-      const offset = 34 * this.altitude;
-      ctx.save();
-      ctx.translate(this.x + offset, this.y + offset * 1.12);
-      ctx.rotate(this.angle);
-      ctx.scale(0.86, 0.86 * bankSpan);
-      ctx.fillStyle = 'rgba(10, 22, 34, 0.26)';
-
-      // Fuselage shadow
-      ctx.beginPath();
-      ctx.ellipse(-2, 0, 24, 6.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Main wings shadow
-      ctx.beginPath();
-      ctx.roundRect(-5, -28, 12, 56, 5);
-      ctx.fill();
-      // Tail stabilizer shadow
-      ctx.beginPath();
-      ctx.roundRect(-25, -12, 7, 24, 3);
-      ctx.fill();
-
       ctx.restore();
     }
 
@@ -286,270 +328,82 @@
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-
-      // Dark outline for crisp readability
       ctx.strokeStyle = '#68161a';
-      ctx.lineWidth = 4.6;
+      ctx.lineWidth = 4.4;
       ctx.beginPath();
       ctx.moveTo(this.scarf[0].x, this.scarf[0].y);
       for (let i = 1; i < this.scarf.length; i++) {
         ctx.lineTo(this.scarf[i].x, this.scarf[i].y);
       }
       ctx.stroke();
-
-      // Bright crimson silk ribbon
       ctx.strokeStyle = '#e8413a';
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
-
       ctx.restore();
     }
 
-    /**
-     * Draw multi-part riveted dieselpunk biplane ("Albatroz Mk.I") in world space.
-     * Local plane axes: +X is nose (forward), +Y is starboard (right wing).
-     */
     draw(ctx) {
-      this.drawContrails(ctx);
+      if (this.hp <= 0) return;
+
+      this._drawRibbon(ctx, this.trailL);
+      this._drawRibbon(ctx, this.trailR);
       this.drawParticles(ctx);
-      this.drawShadow(ctx);
+
+      // Select crisp PNG sprite sheet frame: [0: level, 1: bankLeft, 2: bankRight, 3: boost]
+      let frameIdx = 0;
+      if (this.boosting) frameIdx = 3;
+      else if (this.bank < -0.24) frameIdx = 1;
+      else if (this.bank > 0.24) frameIdx = 2;
 
       const scale = this.altitude;
-      const bankAbs = Math.abs(this.bank);
-      const wingScaleY = 1 - bankAbs * 0.26;
-      const sunShift = -this.bank * 3.5;
+      const drawW = this.drawSize * scale;
+      const drawH = this.drawSize * scale;
+      const blinkSkip = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 18) % 2 === 1;
 
+      // Ground silhouette shadow
+      const shOff = 30 * this.altitude;
       ctx.save();
-      ctx.translate(this.x, this.y);
-      ctx.rotate(this.angle);
-      ctx.scale(scale, scale);
+      ctx.translate(this.x + shOff, this.y + shOff * 1.12);
+      ctx.rotate(this.angle + Math.PI * 0.5);
+      this.sprites.drawShadow(ctx, 'player_albatroz', frameIdx, 4, drawW * 0.86, drawH * 0.86, 0.28);
+      ctx.restore();
 
-      // Subtle boost glow halo behind twin exhaust nozzles
-      if (this.boostHeat > 0.05) {
-        const g = ctx.createRadialGradient(-24, 0, 2, -26, 0, 26);
-        g.addColorStop(0, 'rgba(255, 224, 128, ' + (0.68 * this.boostHeat).toFixed(3) + ')');
-        g.addColorStop(0.5, 'rgba(244, 118, 38, ' + (0.34 * this.boostHeat).toFixed(3) + ')');
-        g.addColorStop(1, 'rgba(244, 118, 38, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(-26, 0, 26, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Twin flame cones
-        const flen = 12 + this.boostHeat * (14 + Math.sin(this.time * 65) * 4);
-        for (const ey of [-5.2, 5.2]) {
-          ctx.fillStyle = '#ff922e';
+      // Main illustrated biplane sprite
+      if (!blinkSkip) {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle + Math.PI * 0.5);
+        // Subtle boost glow behind exhaust nozzles
+        if (this.boostHeat > 0.08) {
+          ctx.fillStyle = 'rgba(255, 198, 86, ' + (0.35 * this.boostHeat).toFixed(3) + ')';
           ctx.beginPath();
-          ctx.moveTo(-19, ey - 3.0);
-          ctx.lineTo(-19 - flen, ey);
-          ctx.lineTo(-19, ey + 3.0);
-          ctx.closePath();
+          ctx.arc(0, drawH * 0.28, 22 * this.boostHeat, 0, Math.PI * 2);
           ctx.fill();
-
-          ctx.fillStyle = '#fff3b0';
+        }
+        if (!this.sprites.drawFrame(ctx, 'player_albatroz', frameIdx, 4, drawW, drawH, this.flashAlpha)) {
+          ctx.fillStyle = '#d9483a';
           ctx.beginPath();
-          ctx.moveTo(-19, ey - 1.4);
-          ctx.lineTo(-19 - flen * 0.62, ey);
-          ctx.lineTo(-19, ey + 1.4);
+          ctx.moveTo(0, -24);
+          ctx.lineTo(18, 16);
+          ctx.lineTo(-18, 16);
           ctx.closePath();
           ctx.fill();
         }
+        ctx.restore();
+
+        this.drawScarf(ctx);
       }
 
-      // Lower wing (slightly recessed & darker cream canvas)
-      ctx.save();
-      ctx.scale(1, wingScaleY);
-      ctx.fillStyle = '#c8b489';
-      ctx.strokeStyle = '#3c2c22';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.roundRect(-8, -22, 10, 44, 4.5);
-      ctx.fill();
-      ctx.stroke();
-
-      // Tail horizontal stabilizer (cream & crimson trim)
-      ctx.fillStyle = '#b9362e';
-      ctx.beginPath();
-      ctx.roundRect(-24, -12, 7.5, 24, 3.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#efe2c0';
-      ctx.fillRect(-23.5, -10.5, 3.2, 21);
-      ctx.restore();
-
-      // Brass wing struts connecting lower & upper wings
-      ctx.strokeStyle = '#9c7838';
-      ctx.lineWidth = 1.6;
-      for (const sy of [-16, 16]) {
-        const y = sy * wingScaleY;
+      // Subtle glowing cockpit core hitbox indicator when enemy projectiles or hook are active
+      if (this.invulnTimer <= 0 && this.hooked) {
+        ctx.save();
+        ctx.strokeStyle = '#ffbc42';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(-4, y);
-        ctx.lineTo(3, y);
+        ctx.arc(this.x, this.y, 18 + Math.sin(this.time * 30) * 3, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
       }
-
-      // Twin exhaust pipes (brass cylinders)
-      ctx.fillStyle = '#9c763e';
-      ctx.strokeStyle = '#38281d';
-      ctx.lineWidth = 1;
-      for (const ey of [-5.2, 5.2]) {
-        ctx.beginPath();
-        ctx.roundRect(-20, ey - 2.1, 16, 4.2, 1.5);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Main crimson riveted fuselage
-      const fuseGrad = ctx.createLinearGradient(0, -7, 0, 7);
-      fuseGrad.addColorStop(0, '#dc4c3f');
-      fuseGrad.addColorStop(0.5, '#b63129');
-      fuseGrad.addColorStop(1, '#7c1f1c');
-      ctx.fillStyle = fuseGrad;
-      ctx.strokeStyle = '#341918';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(22, 0);
-      ctx.quadraticCurveTo(18, -7.2, 2, -6.8);
-      ctx.lineTo(-14, -4.4);
-      ctx.lineTo(-24, -1.6);
-      ctx.lineTo(-24, 1.6);
-      ctx.lineTo(-14, 4.4);
-      ctx.lineTo(2, 6.8);
-      ctx.quadraticCurveTo(18, 7.2, 22, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Brass engine cowling band at nose
-      ctx.fillStyle = '#dfb05a';
-      ctx.strokeStyle = '#4a351c';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.roundRect(12.5, -5.8, 5.5, 11.6, 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cream nose spinner cone
-      ctx.fillStyle = '#d4a149';
-      ctx.beginPath();
-      ctx.ellipse(21.5, 0, 3.2, 2.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Upper biplane wing (wider, warm sunlit cream canvas with banking sheen)
-      ctx.save();
-      ctx.translate(sunShift * 0.15, 0);
-      ctx.scale(1, wingScaleY);
-
-      const wingGrad = ctx.createLinearGradient(0, -28, 0, 28);
-      wingGrad.addColorStop(0, this.bank < 0 ? '#e3d0a4' : '#fbf2d9');
-      wingGrad.addColorStop(0.5, '#f0e0ba');
-      wingGrad.addColorStop(1, this.bank > 0 ? '#e3d0a4' : '#d6be8c');
-      ctx.fillStyle = wingGrad;
-      ctx.strokeStyle = '#3c2c22';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(-2.5, -28, 12.2, 56, 5.5);
-      ctx.fill();
-      ctx.stroke();
-
-      // Canvas rib seams
-      ctx.strokeStyle = 'rgba(116, 86, 48, 0.35)';
-      ctx.lineWidth = 0.85;
-      for (const ry of [-22, -14, -7, 7, 14, 22]) {
-        ctx.beginPath();
-        ctx.moveTo(-1.5, ry);
-        ctx.lineTo(8.5, ry);
-        ctx.stroke();
-      }
-
-      // Brass center wing section plate with tiny rivets
-      ctx.fillStyle = '#cfa04c';
-      ctx.fillRect(-2.2, -7.2, 11.6, 14.4);
-      ctx.strokeStyle = '#5a3d1c';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(-2.2, -7.2, 11.6, 14.4);
-
-      // Wing roundel insignias (navy circle + cream star)
-      for (const iy of [-18.5, 18.5]) {
-        ctx.fillStyle = '#2b4360';
-        ctx.beginPath();
-        ctx.arc(3.6, iy, 4.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#f8f0d8';
-        ctx.beginPath();
-        ctx.arc(3.6, iy, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#d9483a';
-        ctx.beginPath();
-        ctx.arc(3.6, iy, 1.0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.restore();
-
-      // Vertical rudder fin (shifts slightly with turn bank)
-      ctx.fillStyle = '#dc4c3f';
-      ctx.strokeStyle = '#341918';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.roundRect(-25.5, -1.6 + this.bank * 1.4, 9.5, 3.2, 1.4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Open cockpit recess
-      ctx.fillStyle = '#2a1c16';
-      ctx.strokeStyle = '#c89a48';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.ellipse(-6.5, 0, 5.2, 3.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cute bird aviator pilot (leather helmet + brass goggles + beak)
-      ctx.fillStyle = '#6f4830';
-      ctx.beginPath();
-      ctx.arc(-6.0, 0, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      // Cream beak peeking forward
-      ctx.fillStyle = '#eab64c';
-      ctx.beginPath();
-      ctx.moveTo(-2.8, -1.0);
-      ctx.lineTo(-0.4, 0);
-      ctx.lineTo(-2.8, 1.0);
-      ctx.closePath();
-      ctx.fill();
-      // Brass aviator goggles
-      ctx.fillStyle = '#b9e3f5';
-      ctx.strokeStyle = '#e0b355';
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.arc(-4.0, -1.4, 1.1, 0, Math.PI * 2);
-      ctx.arc(-4.0, 1.4, 1.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Spinning brass propeller motion-blur disc
-      const bladeLen = 15.5 + this.boostHeat * 2.5;
-      const pAlpha = 0.34 + 0.16 * Math.sin(this.propPhase);
-      ctx.fillStyle = 'rgba(248, 224, 148, ' + pAlpha.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.ellipse(23.5, 0, 2.3, bladeLen, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Individual spinning blur blade highlight
-      const bladeY = Math.sin(this.propPhase) * bladeLen;
-      ctx.strokeStyle = 'rgba(255, 246, 200, 0.72)';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(23.5, -bladeY);
-      ctx.lineTo(23.5, bladeY);
-      ctx.stroke();
-
-      ctx.restore();
-
-      // Draw fluttering scarf in world space so it bends naturally during turns
-      this.drawScarf(ctx);
     }
   }
 

@@ -5,18 +5,35 @@
   const { clamp } = SB.Noise;
 
   const CHUNK_SIZE = 256;
-  const TILE_STEP = 2; // 128x128 crisp painterly grid baked smoothly to 256x256
+  const TILE_STEP = 4; // 64x64 seamless padded grid (~3.7x faster for mobile FPS)
   const GRID_N = CHUNK_SIZE / TILE_STEP;
+  const IMG_PAD = 2;
+  const LOW_N = GRID_N + IMG_PAD * 2;
+  const ELEV_PAD = IMG_PAD + 1;
+  const STRIDE = GRID_N + ELEV_PAD * 2;
   const PROP_PAD = 28; // Allows tree canopies & shadows to cross chunk borders seamlessly
-  const MAX_CACHE = 96;
-  const BAKE_BUDGET_PER_FRAME = 2;
+  const MAX_CACHE = 80;
+  const BAKE_BUDGET_PER_FRAME = 1;
 
   class World {
     constructor(seed) {
       this.setSeed(seed);
-      this.cache = new Map(); // key -> { cx, cy, canvas, propsCanvas, animated, lastUsed }
+      this.cache = new Map(); // key -> { cx, cy, canvas, propsCanvas, animated, glints, lastUsed }
       this.frameCounter = 0;
       this.totalBaked = 0;
+
+      // Reusable scratch buffers to eliminate per-chunk GC allocations
+      this._lowCanvas = document.createElement('canvas');
+      this._lowCanvas.width = LOW_N;
+      this._lowCanvas.height = LOW_N;
+      this._lowCtx = this._lowCanvas.getContext('2d');
+      this._lowImg = this._lowCtx.createImageData(LOW_N, LOW_N);
+      this._elevGrid = new Float32Array(STRIDE * STRIDE);
+      this._samples = new Array(LOW_N * LOW_N);
+      for (let i = 0; i < this._samples.length; i++) {
+        this._samples[i] = { elevation: 0, moisture: 0, temperature: 0, ridge: 0, micro: 0, biomeId: 'ocean' };
+      }
+      this._tmpSample = { elevation: 0, moisture: 0, temperature: 0, ridge: 0, micro: 0, biomeId: 'ocean' };
     }
 
     setSeed(seed) {
@@ -35,7 +52,7 @@
     }
 
     getBiomeAt(wx, wy) {
-      const s = this.gen.sample(wx, wy);
+      const s = this.gen.sampleInto(wx, wy, this._tmpSample);
       return BIOMES[s.biomeId] || BIOMES.ocean;
     }
 
@@ -43,6 +60,7 @@
      * Bake a single chunk onto:
      * 1. `canvas` (256x256): strictly seamless terrain from a 2px-padded low-res buffer
      * 2. `propsCanvas` (312x312): transparent padded overlay so trees/rocks/docks never clip
+     * 3. `glints`: pre-baked ocean glint positions (zero sample() calls per frame!)
      */
     bakeChunk(cx, cy) {
       const canvas = document.createElement('canvas');
@@ -50,58 +68,57 @@
       canvas.height = CHUNK_SIZE;
       const ctx = canvas.getContext('2d');
 
-      const imgPad = 2;
-      const lowN = GRID_N + imgPad * 2;
-      const elevPad = imgPad + 1;
-      const stride = GRID_N + elevPad * 2;
-      const elevGrid = new Float32Array(stride * stride);
-      const samples = new Array(lowN * lowN);
-
+      const elevGrid = this._elevGrid;
+      const samples = this._samples;
+      const data = this._lowImg.data;
       const wx0 = cx * CHUNK_SIZE;
       const wy0 = cy * CHUNK_SIZE;
 
-      for (let gy = -elevPad; gy < GRID_N + elevPad; gy++) {
+      for (let gy = -ELEV_PAD; gy < GRID_N + ELEV_PAD; gy++) {
         const wy = wy0 + (gy + 0.5) * TILE_STEP;
-        for (let gx = -elevPad; gx < GRID_N + elevPad; gx++) {
+        const rowOff = (gy + ELEV_PAD) * STRIDE;
+        const inLowY = gy >= -IMG_PAD && gy < GRID_N + IMG_PAD;
+        const lowRowOff = (gy + IMG_PAD) * LOW_N;
+        for (let gx = -ELEV_PAD; gx < GRID_N + ELEV_PAD; gx++) {
           const wx = wx0 + (gx + 0.5) * TILE_STEP;
-          const s = this.gen.sample(wx, wy);
-          elevGrid[(gy + elevPad) * stride + (gx + elevPad)] = s.elevation;
-          if (gx >= -imgPad && gx < GRID_N + imgPad && gy >= -imgPad && gy < GRID_N + imgPad) {
-            samples[(gy + imgPad) * lowN + (gx + imgPad)] = s;
+          let s;
+          if (inLowY && gx >= -IMG_PAD && gx < GRID_N + IMG_PAD) {
+            s = samples[lowRowOff + (gx + IMG_PAD)];
+            this.gen.sampleInto(wx, wy, s);
+          } else {
+            s = this.gen.sampleInto(wx, wy, this._tmpSample);
           }
+          elevGrid[rowOff + (gx + ELEV_PAD)] = s.elevation;
         }
       }
-
-      const low = document.createElement('canvas');
-      low.width = lowN;
-      low.height = lowN;
-      const lctx = low.getContext('2d');
-      const img = lctx.createImageData(lowN, lowN);
-      const data = img.data;
 
       // NW sun direction (normalized)
       const sunX = -0.68;
       const sunY = -0.68;
 
-      for (let gy = -imgPad; gy < GRID_N + imgPad; gy++) {
-        const ly = gy + imgPad;
-        const ey = gy + elevPad;
+      for (let gy = -IMG_PAD; gy < GRID_N + IMG_PAD; gy++) {
+        const ly = gy + IMG_PAD;
+        const ey = gy + ELEV_PAD;
         const wy = wy0 + (gy + 0.5) * TILE_STEP;
-        for (let gx = -imgPad; gx < GRID_N + imgPad; gx++) {
-          const lx = gx + imgPad;
-          const ex = gx + elevPad;
+        const eRow = ey * STRIDE;
+        const eRowU = (ey - 1) * STRIDE;
+        const eRowD = (ey + 1) * STRIDE;
+        const lRow = ly * LOW_N;
+
+        for (let gx = -IMG_PAD; gx < GRID_N + IMG_PAD; gx++) {
+          const lx = gx + IMG_PAD;
+          const ex = gx + ELEV_PAD;
           const wx = wx0 + (gx + 0.5) * TILE_STEP;
-          const s = samples[ly * lowN + lx];
+          const s = samples[lRow + lx];
           const rgb = this.gen.getColor(s);
 
-          // Central-difference elevation gradient for crisp relief
-          const eL = elevGrid[ey * stride + (ex - 1)];
-          const eR = elevGrid[ey * stride + (ex + 1)];
-          const eU = elevGrid[(ey - 1) * stride + ex];
-          const eD = elevGrid[(ey + 1) * stride + ex];
+          const eL = elevGrid[eRow + (ex - 1)];
+          const eR = elevGrid[eRow + (ex + 1)];
+          const eU = elevGrid[eRowU + ex];
+          const eD = elevGrid[eRowD + ex];
 
-          const dx = (eR - eL) * 44;
-          const dy = (eD - eU) * 44;
+          const dx = (eR - eL) * 26;
+          const dy = (eD - eU) * 26;
 
           if (s.elevation > 0.474) {
             const dot = -(dx * sunX + dy * sunY);
@@ -111,7 +128,6 @@
             rgb[1] = clamp(Math.round(rgb[1] * shade + warm * 0.4), 0, 255);
             rgb[2] = clamp(Math.round(rgb[2] * shade - warm * 0.5), 0, 255);
 
-            // Subtle topographic terrace lines on highlands
             if (s.elevation > 0.58) {
               const terrace = (s.elevation * 15) % 1;
               if (terrace < 0.06) {
@@ -121,14 +137,13 @@
               }
             }
           } else {
-            // Subtle continuous ocean wave shimmer
             const wave = Math.sin(wx * 0.042 + wy * 0.028) * 3.0;
             rgb[0] = clamp(Math.round(rgb[0] + wave * 0.4), 0, 255);
             rgb[1] = clamp(Math.round(rgb[1] + wave * 0.8), 0, 255);
             rgb[2] = clamp(Math.round(rgb[2] + wave * 1.1), 0, 255);
           }
 
-          const idx = (ly * lowN + lx) * 4;
+          const idx = (lRow + lx) * 4;
           data[idx] = rgb[0];
           data[idx + 1] = rgb[1];
           data[idx + 2] = rgb[2];
@@ -136,11 +151,28 @@
         }
       }
 
-      lctx.putImageData(img, 0, 0);
+      this._lowCtx.putImageData(this._lowImg, 0, 0);
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      // Sample strictly interior [imgPad..GRID_N+imgPad] so filtering pulls real neighbor texels
-      ctx.drawImage(low, imgPad, imgPad, GRID_N, GRID_N, 0, 0, CHUNK_SIZE, CHUNK_SIZE);
+      ctx.drawImage(this._lowCanvas, IMG_PAD, IMG_PAD, GRID_N, GRID_N, 0, 0, CHUNK_SIZE, CHUNK_SIZE);
+
+      // Pre-bake ocean glint points for this chunk (0 noise lookups during render!)
+      const glints = [];
+      for (let i = 0; i < 4; i++) {
+        const h = Math.sin((cx * 17 + i * 31) * 12.9898 + (cy * 13 + i * 19) * 78.233 + this.seed * 0.01) * 43758.5453;
+        const f = h - Math.floor(h);
+        const h2 = Math.sin((cx * 29 + i * 11) * 39.3468 + (cy * 23 + i * 47) * 11.135 + this.seed * 0.02) * 24634.6345;
+        const f2 = h2 - Math.floor(h2);
+        const gx = Math.floor(f * GRID_N);
+        const gy = Math.floor(f2 * GRID_N);
+        const s = samples[(gy + IMG_PAD) * LOW_N + (gx + IMG_PAD)];
+        if (s.elevation < 0.455) {
+          glints.push({
+            wx: wx0 + (gx + 0.5) * TILE_STEP,
+            wy: wy0 + (gy + 0.5) * TILE_STEP,
+            phase: f * 31.4
+          });
+        }
+      }
 
       // Bake static props onto a padded transparent canvas so trees never clip at chunk borders
       const propsCanvas = document.createElement('canvas');
@@ -161,6 +193,7 @@
         canvas,
         propsCanvas,
         animated: props.animated,
+        glints,
         lastUsed: this.frameCounter
       };
     }
@@ -332,15 +365,17 @@
         }
       }
 
-      // Bake closest missing chunks first, strictly budgeted for silky 60 FPS
+      // Bake closest missing chunks first, strictly budgeted for silky mobile FPS
       if (missing.length > 0) {
         missing.sort((a, b) => a.dist - b.dist);
-        const budget = this.totalBaked < 10 ? 5 : BAKE_BUDGET_PER_FRAME;
+        const budget = this.totalBaked < 10 ? 3 : BAKE_BUDGET_PER_FRAME;
+        const t0 = performance.now();
         for (let i = 0; i < Math.min(budget, missing.length); i++) {
           const m = missing[i];
           const baked = this.bakeChunk(m.cx, m.cy);
           this.cache.set(m.k, baked);
           visibleChunks.push(baked);
+          if (i >= 0 && this.totalBaked >= 10 && performance.now() - t0 > 6) break;
         }
       }
 
@@ -364,8 +399,8 @@
         ctx.drawImage(c.canvas, c.cx * CHUNK_SIZE - 0.25, c.cy * CHUNK_SIZE - 0.25, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
       }
 
-      // Subtle sunlit ocean sparkle glints
-      this.drawOceanGlints(ctx, camX, camY, halfW, halfH, time);
+      // Subtle sunlit ocean sparkle glints (pre-baked coordinates — 0 noise calls!)
+      this.drawOceanGlints(ctx, visibleChunks, time);
 
       // Pass 2: Unclipped static props (trees, shadows, rocks, ruins, docks)
       for (let i = 0; i < visibleChunks.length; i++) {
@@ -382,34 +417,24 @@
       }
     }
 
-    drawOceanGlints(ctx, camX, camY, halfW, halfH, time) {
-      const cell = 140;
-      const x0 = Math.floor((camX - halfW) / cell);
-      const x1 = Math.floor((camX + halfW) / cell);
-      const y0 = Math.floor((camY - halfH) / cell);
-      const y1 = Math.floor((camY + halfH) / cell);
-
-      ctx.strokeStyle = 'rgba(255, 250, 224, 0.24)';
+    drawOceanGlints(ctx, visibleChunks, time) {
+      ctx.strokeStyle = 'rgba(255, 250, 224, 0.28)';
       ctx.lineWidth = 1.4;
       ctx.lineCap = 'round';
-      for (let y = y0; y <= y1; y++) {
-        for (let x = x0; x <= x1; x++) {
-          const h = Math.sin(x * 12.9898 + y * 78.233 + this.seed * 0.01) * 43758.5453;
-          const f = h - Math.floor(h);
-          if (f > 0.65) continue;
-          const wx = (x + 0.2 + f * 0.7) * cell + Math.sin(time * 0.7 + f * 10) * 8;
-          const wy = (y + 0.3 + ((f * 7) % 1) * 0.5) * cell;
-          const s = this.gen.sample(wx, wy);
-          if (s.elevation < 0.455) {
-            const pulse = Math.max(0, Math.sin(time * 2.1 + f * 31.4));
-            if (pulse > 0.2) {
-              const len = 5 + pulse * 9;
-              ctx.globalAlpha = pulse * 0.55;
-              ctx.beginPath();
-              ctx.moveTo(wx - len * 0.5, wy);
-              ctx.lineTo(wx + len * 0.5, wy);
-              ctx.stroke();
-            }
+      for (let i = 0; i < visibleChunks.length; i++) {
+        const glints = visibleChunks[i].glints;
+        if (!glints || glints.length === 0) continue;
+        for (let j = 0; j < glints.length; j++) {
+          const g = glints[j];
+          const pulse = Math.sin(time * 2.1 + g.phase);
+          if (pulse > 0.25) {
+            const len = 5 + pulse * 9;
+            const wx = g.wx + Math.sin(time * 0.7 + g.phase) * 6;
+            ctx.globalAlpha = pulse * 0.5;
+            ctx.beginPath();
+            ctx.moveTo(wx - len * 0.5, g.wy);
+            ctx.lineTo(wx + len * 0.5, g.wy);
+            ctx.stroke();
           }
         }
       }
