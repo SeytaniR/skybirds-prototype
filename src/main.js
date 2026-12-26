@@ -45,7 +45,8 @@
     const sprites = new SpriteBank();
     const world = new World(seed);
     const combat = new CombatManager();
-    const aircraft = new Aircraft(0, 0, sprites);
+    let buildConfig = SB.Modular ? SB.Modular.loadSavedConfig() : null;
+    const aircraft = new Aircraft(0, 0, sprites, buildConfig);
     const crab = new CrabBoss(sprites);
     const centipede = new CentipedeBoss(sprites);
     const kamikaze = new KamikazeManager(sprites, isTouch);
@@ -57,6 +58,7 @@
     const enemyModes = ['kamikaze', 'centipede', 'crab', 'all', 'off'];
     let enemyMode = 'kamikaze';
     let resultShown = false;
+    let hangarOpen = false;
 
     let baseZoom = viewW < 640 ? 0.76 : 0.94;
     const zoomLevels = [0.64, 0.80, 0.94, 1.12, 1.34];
@@ -156,6 +158,22 @@
     }
 
     hud = new HUD(world, {
+      getSprites: () => sprites,
+      getBuildConfig: () => aircraft.buildConfig,
+      onHangarToggle: (isOpen) => {
+        hangarOpen = !!isOpen;
+        if (hangarOpen) hud.dismissWelcome();
+      },
+      onApplyBuild: (cfg) => {
+        buildConfig = SB.Modular ? SB.Modular.sanitizeConfig(cfg) : cfg;
+        if (SB.Modular) SB.Modular.saveConfig(buildConfig);
+        aircraft.applyBuild(buildConfig, true);
+        aircraft.invulnTimer = 0.7;
+        aircraft.poisonTimer = 0;
+        hud.lastHp = -1;
+        hud.dismissWelcome();
+        if (combat) combat.spawnExplosion(aircraft.x, aircraft.y, 0.55);
+      },
       onToggleCombat: () => {
         enemyMode = enemyModes[(enemyModes.indexOf(enemyMode) + 1) % enemyModes.length];
         hud.hideResult();
@@ -288,7 +306,9 @@
       const bosses = [crab, centipede];
       const allTargets = [crab, centipede, kamikaze];
 
-      if (!resultShown) {
+      if (hangarOpen) {
+        if (hud.renderHangarPreview) hud.renderHangarPreview(elapsed);
+      } else if (!resultShown) {
         aircraft.update(dt, input, allTargets, combat, audio);
         if (crab.active) crab.update(dt, aircraft, combat, audio);
         if (centipede.active) centipede.update(dt, aircraft, combat, audio);
@@ -300,10 +320,10 @@
         if (aircraft.hp <= 0) {
           resultShown = true;
           const cause = aircraft.poisonTimer > 0
-            ? 'O veneno ácido da Centopeia corroeu o Albatroz Mk.I!'
+            ? 'O veneno ácido da Centopeia corroeu sua aeronave!'
             : enemyMode === 'kamikaze'
-              ? 'Um Drone Kamikaze explodiu o Albatroz Mk.I!'
-              : 'O Albatroz Mk.I foi abatido nos céus do arquipélago!';
+              ? 'Um Drone Kamikaze explodiu sua aeronave!'
+              : 'Sua aeronave foi abatida nos céus do arquipélago!';
           setTimeout(() => hud.showResult(false, cause), 650);
         } else if (enemyMode !== 'off' && enemyMode !== 'kamikaze') {
           const allCleared =
@@ -336,11 +356,12 @@
           targetCamY = lerp(targetCamY, primaryBoss.y, 0.22);
         }
       }
-      camX = lerp(camX, targetCamX, Math.min(1, dt * 5.0));
-      camY = lerp(camY, targetCamY, Math.min(1, dt * 5.0));
-
-      const targetZoom = baseZoom * (1 - aircraft.boostHeat * 0.10);
-      currentZoom = lerp(currentZoom, targetZoom, Math.min(1, dt * 4.2));
+      if (!hangarOpen) {
+        camX = lerp(camX, targetCamX, Math.min(1, dt * 5.0));
+        camY = lerp(camY, targetCamY, Math.min(1, dt * 5.0));
+        const targetZoom = baseZoom * (1 - aircraft.boostHeat * 0.10);
+        currentZoom = lerp(currentZoom, targetZoom, Math.min(1, dt * 4.2));
+      }
 
       const biome = world.getBiomeAt(aircraft.x, aircraft.y);
       audio.update(aircraft.speed, aircraft.boostHeat);

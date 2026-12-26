@@ -11,7 +11,7 @@
   }
 
   class Aircraft {
-    constructor(x, y, sprites) {
+    constructor(x, y, sprites, buildConfig) {
       this.x = x || 0;
       this.y = y || 0;
       this.sprites = sprites;
@@ -20,8 +20,14 @@
       this.cruiseSpeed = 205;
       this.boostSpeed = 400;
       this.minSpeed = 105;
+      this.turnRate = 3.55;
+      this.boostDrain = 0.34;
+      this.boostRegen = 0.28;
+      this.fireRateMult = 1.0;
+      this.poisonResist = 0.0;
+      this.kbResist = 0.0;
 
-      this.drawSize = 78;
+      this.drawSize = 104;
       this.hitboxRadius = 11; // Fair Steambirds-style tight core hitbox!
 
       this.maxHp = 100;
@@ -44,10 +50,26 @@
       this.boosting = false;
       this.boostHeat = 0;
 
-      // Weapon
+      // Modular weapons & state
       this.fireCooldown = 0;
       this.fireInterval = 0.14;
+      this.sideCooldown = 0.6;
+      this.rearCooldown = 0;
+      this.mineCooldown = 0.8;
+      this.flameTimer = 0;
+      this.turretAngle = this.angle + Math.PI;
+      this.turretLocalAngle = Math.PI;
       this.autoFire = true;
+
+      // Pre-baked modular aircraft cache
+      this.buildConfig = null;
+      this.stats = null;
+      this.baked = null;
+      this._lastSpriteCount = -1;
+      this._modFlashCanvas = document.createElement('canvas');
+      this._modFlashCanvas.width = 192;
+      this._modFlashCanvas.height = 192;
+      this._modFlashCtx = this._modFlashCanvas.getContext('2d');
 
       // Wingtip contrails
       this.trailL = [];
@@ -64,6 +86,53 @@
       }
       this.time = 0;
       this.spawnTimer = 0;
+
+      if (SB.Modular) {
+        this.applyBuild(buildConfig || SB.Modular.loadSavedConfig(), true);
+      }
+    }
+
+    applyBuild(rawCfg, refillHp = true) {
+      if (!SB.Modular) return;
+      const stats = SB.Modular.computeStats(rawCfg);
+      const prevRatio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
+      this.buildConfig = stats.cfg;
+      this.stats = stats;
+
+      this.maxHp = stats.maxHp;
+      this.hp = refillHp ? this.maxHp : clamp(Math.round(prevRatio * this.maxHp), 1, this.maxHp);
+      this.cruiseSpeed = stats.cruiseSpeed;
+      this.boostSpeed = stats.boostSpeed;
+      this.minSpeed = stats.minSpeed;
+      this.turnRate = stats.turnRate;
+      this.boostDrain = stats.boostDrain;
+      this.boostRegen = stats.boostRegen;
+      this.fireRateMult = stats.fireRateMult;
+      this.poisonResist = stats.poisonResist;
+      this.kbResist = stats.kbResist;
+
+      this.fireInterval = (stats.cfg.front === 'cannon' ? 0.42 : 0.14) / this.fireRateMult;
+      this.fireCooldown = Math.min(this.fireCooldown, this.fireInterval);
+      this.sideCooldown = 0.25;
+      this.rearCooldown = 0.15;
+      this.mineCooldown = 0.65;
+
+      this.baked = SB.Modular.bakeAircraft(this.buildConfig, this.sprites);
+      this._lastSpriteCount = this.sprites ? this.sprites.loadedCount : 0;
+    }
+
+    _ensureBakedFresh() {
+      if (!SB.Modular || !this.buildConfig || !this.sprites) return;
+      if (!this.baked || this.sprites.loadedCount !== this._lastSpriteCount) {
+        this.baked = SB.Modular.bakeAircraft(this.buildConfig, this.sprites);
+        this._lastSpriteCount = this.sprites.loadedCount;
+      }
+    }
+
+    _hasModularHull() {
+      if (!this.buildConfig || !this.sprites) return false;
+      const key = this.buildConfig.hull === 'ironclad' ? 'mod_hull_ironclad' : 'mod_hull_crimson';
+      return this.sprites.isReady(key);
     }
 
     reset(x = 0, y = 0) {
@@ -84,6 +153,12 @@
       this.boosting = false;
       this.boostHeat = 0;
       this.fireCooldown = 0;
+      this.sideCooldown = 0.3;
+      this.rearCooldown = 0.15;
+      this.mineCooldown = 0.7;
+      this.flameTimer = 0;
+      this.turretAngle = this.angle + Math.PI;
+      this.turretLocalAngle = Math.PI;
       this.trailL.length = 0;
       this.trailR.length = 0;
       this.particles.length = 0;
@@ -94,24 +169,30 @@
     }
 
     applyPoison(duration = 5.0, dps = 4) {
+      const resist = 1 - (this.poisonResist || 0);
       this.poisonTimer = Math.max(this.poisonTimer, duration);
-      this.poisonDps = dps;
+      this.poisonDps = Math.max(1, Math.round(dps * resist));
       if (this.poisonTickTimer <= 0) this.poisonTickTimer = 0.9;
     }
 
     applyKnockback(vx, vy) {
-      this.kbVx += vx;
-      this.kbVy += vy;
+      const mult = 1 - (this.kbResist || 0);
+      this.kbVx += vx * mult;
+      this.kbVy += vy * mult;
     }
 
     takeDamage(amount, srcX, srcY, combat, audio, label) {
       if (this.invulnTimer > 0 || this.hp <= 0) return false;
-      this.hp = Math.max(0, this.hp - amount);
+      let finalAmt = amount;
+      if (label === 'RADIAÇÃO!' && this.poisonResist > 0) {
+        finalAmt = Math.max(1, Math.round(amount * (1 - this.poisonResist * 0.5)));
+      }
+      this.hp = Math.max(0, this.hp - finalAmt);
       this.invulnTimer = 0.65;
       this.flashAlpha = 0.85;
       if (combat) {
         combat.spawnSparks(this.x, this.y, 10, '#ff8e4a', 70, 210);
-        combat.spawnFloatText(this.x, this.y - 24, label || ('-' + amount), '#ff7866', 1.05);
+        combat.spawnFloatText(this.x, this.y - 24, label || ('-' + finalAmt), '#ff7866', 1.05);
         combat.addShake(7.5, 0.25);
       }
       if (audio) audio.playPlayerHit();
@@ -123,6 +204,7 @@
     }
 
     update(dt, input, targets, combat, audio) {
+      this._ensureBakedFresh();
       this.time += dt;
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       this.flashAlpha = Math.max(0, this.flashAlpha - dt * 5.0);
@@ -169,7 +251,8 @@
       // If hooked by Crab Boss, plane is dragged by boss while still letting player aim/shoot!
       if (!this.hooked) {
         let turnRate = 0;
-        const maxTurn = this.boosting ? 3.05 : 3.65;
+        const baseTurn = this.turnRate || 3.6;
+        const maxTurn = this.boosting ? baseTurn * 0.84 : baseTurn;
 
         if (input.hasTargetDir) {
           const targetAngle = Math.atan2(input.dirY, input.dirX);
@@ -187,10 +270,10 @@
         const wantBoost = input.boost && (this.boostFuel > 0.05 || (this.boosting && this.boostFuel > 0));
         if (wantBoost) {
           this.boosting = true;
-          this.boostFuel = Math.max(0, this.boostFuel - dt * 0.34);
+          this.boostFuel = Math.max(0, this.boostFuel - dt * (this.boostDrain || 0.34));
         } else {
           this.boosting = false;
-          this.boostFuel = Math.min(1, this.boostFuel + dt * 0.28);
+          this.boostFuel = Math.min(1, this.boostFuel + dt * (this.boostRegen || 0.28));
         }
         this.boostHeat = lerp(this.boostHeat, this.boosting ? 1 : 0, Math.min(1, dt * 10));
 
@@ -208,7 +291,7 @@
         this.bank = Math.sin(this.time * 36) * 0.6;
       }
 
-      // Normalize active target list for auto/manual twin cannons (bosses + kamikaze drones)
+      // Normalize active target list for modular weapons (bosses + kamikaze drones)
       const list = Array.isArray(targets) ? targets : (targets ? [targets] : []);
       let nearestPt = null;
       let nearestDist = Infinity;
@@ -225,23 +308,99 @@
         }
       }
 
+      const cfg = this.buildConfig || { hull: 'crimson', cabin: 'ace', lift: 'biplane', prop: 'propeller', front: 'mg', side: 'none', rear: 'none' };
+      const cosA = Math.cos(this.angle);
+      const sinA = Math.sin(this.angle);
+      const perpX = -sinA;
+      const perpY = cosA;
+      const sScale = (this.drawSize * this.altitude) / 192;
+      const sockets = (this.baked && this.baked.sockets) || { propY: -52, rotorY: -4, rotorX: 64.3, turretY: 24, rocketY: 56, rocketX: 20, sideX: 38, sideY: -6, cabY: -11 };
+
+      // Front & Wing-Gun Primary Firing
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
       const shouldFire = this.hp > 0 && combat && nearestPt && (this.autoFire || input.fire);
       if (shouldFire && this.fireCooldown <= 0) {
-        if (!this.autoFire || nearestDist < 720) {
-          this._fireCannons(nearestPt, combat, audio);
+        if (!this.autoFire || nearestDist < 760) {
+          this._firePrimary(nearestPt, combat, audio, cfg, cosA, sinA, perpX, perpY, sockets, sScale);
           this.fireCooldown = this.fireInterval;
         }
+      }
+
+      // Side Homing Micro-Missiles
+      this.sideCooldown = Math.max(0, this.sideCooldown - dt);
+      if (this.hp > 0 && combat && cfg.side === 'missiles' && nearestPt && nearestDist < 780 && this.sideCooldown <= 0) {
+        for (const side of [-1, 1]) {
+          const mx = this.x - cosA * sockets.sideY * sScale + perpX * (side * sockets.sideX * sScale);
+          const my = this.y - sinA * sockets.sideY * sScale + perpY * (side * sockets.sideX * sScale);
+          combat.spawnPlayerBullet(mx, my, this.angle + side * 0.28, 440, 34, {
+            kind: 'missile',
+            r: 6,
+            maxLife: 2.4,
+            turnRate: 4.5
+          });
+        }
+        if (audio && audio.playMissileLaunch) audio.playMissileLaunch();
+        this.sideCooldown = 1.65 / (this.fireRateMult || 1);
+      }
+
+      // Rear Auto-360° Defense Turret
+      this.rearCooldown = Math.max(0, this.rearCooldown - dt);
+      if (cfg.rear === 'turret') {
+        if (nearestPt && nearestDist < 680) {
+          const desired = Math.atan2(nearestPt.y - this.y, nearestPt.x - this.x);
+          const d = angleDiff(this.turretAngle, desired);
+          this.turretAngle += clamp(d * 10, -8 * dt, 8 * dt);
+          if (this.hp > 0 && combat && this.rearCooldown <= 0 && Math.abs(d) < 0.45) {
+            const tx = this.x - cosA * sockets.turretY * sScale;
+            const ty = this.y - sinA * sockets.turretY * sScale;
+            const mx = tx + Math.cos(this.turretAngle) * 14;
+            const my = ty + Math.sin(this.turretAngle) * 14;
+            combat.spawnPlayerBullet(mx, my, this.turretAngle, 720, 11, { kind: 'tracer', r: 4 });
+            if (audio && audio.playTurretPop) audio.playTurretPop();
+            this.rearCooldown = 0.28;
+          }
+        } else {
+          const rest = this.angle + Math.PI;
+          const d = angleDiff(this.turretAngle, rest);
+          this.turretAngle += clamp(d * 3, -3 * dt, 3 * dt);
+        }
+        this.turretLocalAngle = this.turretAngle - this.angle;
+      }
+
+      // Rear Aerial Proximity Mines
+      this.mineCooldown = Math.max(0, this.mineCooldown - dt);
+      if (this.hp > 0 && combat && cfg.rear === 'mines' && nearestPt && this.mineCooldown <= 0) {
+        const tx = this.x - cosA * 32;
+        const ty = this.y - sinA * 32;
+        combat.spawnPlayerBullet(tx, ty, this.angle + Math.PI, 85, 75, {
+          kind: 'mine',
+          r: 10,
+          maxLife: 9.0,
+          aoeRadius: 126
+        });
+        if (audio && audio.playMineDrop) audio.playMineDrop();
+        this.mineCooldown = 2.2;
+      }
+
+      // Twin Rocket Boosters scorch flame trail!
+      this.flameTimer = Math.max(0, this.flameTimer - dt);
+      if (this.hp > 0 && combat && cfg.prop === 'rockets' && this.boosting && this.flameTimer <= 0) {
+        for (const side of [-1, 1]) {
+          const rx = this.x - cosA * sockets.rocketY * sScale + perpX * (side * sockets.rocketX * sScale);
+          const ry = this.y - sinA * sockets.rocketY * sScale + perpY * (side * sockets.rocketX * sScale);
+          combat.spawnPlayerBullet(rx, ry, this.angle + Math.PI + (Math.random() - 0.5) * 0.25, 110, 8, {
+            kind: 'flame',
+            r: 11,
+            maxLife: 0.34
+          });
+        }
+        this.flameTimer = 0.06;
       }
 
       // Gentle altitude float
       this.altitude = 1.0 + Math.sin(this.time * 2.2) * 0.03 + this.boostHeat * 0.05;
 
-      const cosA = Math.cos(this.angle);
-      const sinA = Math.sin(this.angle);
-      const perpX = -sinA;
-      const perpY = cosA;
-      const tipSpan = 28 * (1 - Math.abs(this.bank) * 0.14);
+      const tipSpan = (cfg.lift === 'rotors' ? 36 : 34) * (1 - Math.abs(this.bank) * 0.14);
 
       this.trailL.unshift({
         x: this.x - perpX * tipSpan - cosA * 4,
@@ -321,7 +480,7 @@
       }
     }
 
-    _fireCannons(targetPt, combat, audio) {
+    _firePrimary(targetPt, combat, audio, cfg, cosA, sinA, perpX, perpY, sockets, sScale) {
       let aimAngle = this.angle;
       // Subtle ±22° smart gimbal assist toward nearest enemy segment so mobile dogfighting feels crisp!
       if (targetPt) {
@@ -332,17 +491,28 @@
         }
       }
 
-      const cosA = Math.cos(this.angle);
-      const sinA = Math.sin(this.angle);
-      const perpX = -sinA;
-      const perpY = cosA;
-
-      for (const side of [-11, 11]) {
-        const mx = this.x + cosA * 16 + perpX * side;
-        const my = this.y + sinA * 16 + perpY * side;
-        combat.spawnPlayerBullet(mx, my, aimAngle, 740, 12);
+      if (cfg.front === 'cannon') {
+        const mx = this.x + cosA * 34;
+        const my = this.y + sinA * 34;
+        combat.spawnPlayerBullet(mx, my, aimAngle, 610, 46, { kind: 'heavy', r: 7.5, maxLife: 1.25 });
+        if (audio && audio.playHeavyCannon) audio.playHeavyCannon();
+      } else {
+        for (const side of [-10, 10]) {
+          const mx = this.x + cosA * 22 + perpX * side;
+          const my = this.y + sinA * 22 + perpY * side;
+          combat.spawnPlayerBullet(mx, my, aimAngle, 740, 12, { kind: 'tracer', r: 4.5 });
+        }
+        if (audio) audio.playPlayerShoot();
       }
-      if (audio) audio.playPlayerShoot();
+
+      // Wing guns add +2 angled fan rounds synchronized with primary fire!
+      if (cfg.side === 'wing_guns') {
+        for (const side of [-1, 1]) {
+          const wx = this.x - cosA * sockets.sideY * sScale + perpX * (side * sockets.sideX * sScale);
+          const wy = this.y - sinA * sockets.sideY * sScale + perpY * (side * sockets.sideX * sScale);
+          combat.spawnPlayerBullet(wx, wy, aimAngle + side * 0.14, 720, 10, { kind: 'tracer', r: 4.0 });
+        }
+      }
     }
 
     _drawRibbon(ctx, pts) {
@@ -406,70 +576,130 @@
 
     draw(ctx) {
       if (this.hp <= 0) return;
+      this._ensureBakedFresh();
 
       this._drawRibbon(ctx, this.trailL);
       this._drawRibbon(ctx, this.trailR);
       this.drawParticles(ctx);
 
-      // Select crisp PNG sprite sheet frame: [0: level, 1: bankLeft, 2: bankRight, 3: boost]
-      let frameIdx = 0;
-      if (this.boosting) frameIdx = 3;
-      else if (this.bank < -0.24) frameIdx = 1;
-      else if (this.bank > 0.24) frameIdx = 2;
-
       const scale = this.altitude;
       const drawW = this.drawSize * scale;
       const drawH = this.drawSize * scale;
       const blinkSkip = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 18) % 2 === 1;
-
-      // Ground silhouette shadow
       const shOff = 30 * this.altitude;
-      ctx.save();
-      ctx.translate(this.x + shOff, this.y + shOff * 1.12);
-      ctx.rotate(this.angle + Math.PI * 0.5);
-      this.sprites.drawShadow(ctx, 'player_albatroz', frameIdx, 4, drawW * 0.86, drawH * 0.86, 0.28);
-      ctx.restore();
 
-      // Main illustrated biplane sprite
-      if (!blinkSkip) {
+      if (SB.Modular && this.baked && this._hasModularHull()) {
+        const bankScaleX = 1 - Math.abs(this.bank) * 0.16;
+        const cfg = this.buildConfig;
+
+        // Ground silhouette shadow
         ctx.save();
-        ctx.translate(this.x, this.y);
+        ctx.translate(this.x + shOff, this.y + shOff * 1.12);
         ctx.rotate(this.angle + Math.PI * 0.5);
-        // Subtle boost glow behind exhaust nozzles
-        if (this.boostHeat > 0.08) {
-          ctx.fillStyle = 'rgba(255, 198, 86, ' + (0.35 * this.boostHeat).toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.arc(0, drawH * 0.28, 22 * this.boostHeat, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        if (!this.sprites.drawFrame(ctx, 'player_albatroz', frameIdx, 4, drawW, drawH, this.flashAlpha)) {
-          ctx.fillStyle = '#d9483a';
-          ctx.beginPath();
-          ctx.moveTo(0, -24);
-          ctx.lineTo(18, 16);
-          ctx.lineTo(-18, 16);
-          ctx.closePath();
-          ctx.fill();
-        }
+        ctx.scale(bankScaleX, 1);
+        ctx.globalAlpha = 0.28;
+        ctx.drawImage(this.baked.shadowCanvas, -drawW * 0.44, -drawH * 0.44, drawW * 0.88, drawH * 0.88);
         ctx.restore();
 
-        this.drawScarf(ctx);
-
-        // Corrosive acid liquid sheen & sizzling ring while poisoned
-        if (this.poisonTimer > 0) {
-          const pAlpha = 0.28 + 0.14 * Math.sin(this.time * 18);
+        if (!blinkSkip) {
           ctx.save();
-          ctx.fillStyle = 'rgba(116, 255, 58, ' + pAlpha.toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.arc(this.x, this.y, 26, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(182, 255, 92, ' + (pAlpha + 0.25).toFixed(3) + ')';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([5, 5]);
-          ctx.beginPath();
-          ctx.arc(this.x, this.y, 28, this.time * 3, this.time * 3 + Math.PI * 2);
-          ctx.stroke();
+          ctx.translate(this.x, this.y);
+          ctx.rotate(this.angle + Math.PI * 0.5);
+          ctx.scale(bankScaleX, 1);
+
+          // Subtle boost glow behind fuselage/nozzles
+          if (this.boostHeat > 0.08) {
+            ctx.fillStyle = 'rgba(255, 198, 86, ' + (0.34 * this.boostHeat).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(0, drawH * 0.28, 22 * this.boostHeat, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Single ultra-fast pre-baked modular aircraft draw!
+          ctx.drawImage(this.baked.canvas, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+
+          // White hit-flash overlay when damaged
+          if (this.flashAlpha > 0.03) {
+            const fc = this._modFlashCanvas;
+            const fctx = this._modFlashCtx;
+            fctx.globalCompositeOperation = 'source-over';
+            fctx.clearRect(0, 0, 192, 192);
+            fctx.drawImage(this.baked.canvas, 0, 0, 192, 192);
+            fctx.globalCompositeOperation = 'source-in';
+            fctx.fillStyle = '#fff6dc';
+            fctx.fillRect(0, 0, 192, 192);
+            fctx.globalCompositeOperation = 'source-over';
+            ctx.save();
+            ctx.globalAlpha = Math.min(0.85, this.flashAlpha);
+            ctx.drawImage(fc, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+            ctx.restore();
+          }
+
+          // Live animated overlays (propeller, spinning twin rotors, rocket flames, 360° turret!)
+          SB.Modular.drawAnimatedOverlays(
+            ctx,
+            cfg,
+            this.sprites,
+            this.baked.sockets,
+            drawW / 192,
+            this.time,
+            this.boostHeat,
+            this.turretLocalAngle
+          );
+
           ctx.restore();
+
+          if (cfg.cabin === 'ace') {
+            this.drawScarf(ctx);
+          }
+
+          // Corrosive acid liquid sheen & sizzling ring while poisoned
+          if (this.poisonTimer > 0) {
+            const pAlpha = 0.28 + 0.14 * Math.sin(this.time * 18);
+            ctx.save();
+            ctx.fillStyle = 'rgba(116, 255, 58, ' + pAlpha.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, 26, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(182, 255, 92, ' + (pAlpha + 0.25).toFixed(3) + ')';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, 28, this.time * 3, this.time * 3 + Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      } else {
+        // Fallback to classic Albatroz sprite strip while modular parts finish loading
+        let frameIdx = 0;
+        if (this.boosting) frameIdx = 3;
+        else if (this.bank < -0.24) frameIdx = 1;
+        else if (this.bank > 0.24) frameIdx = 2;
+        const fbW = 78 * scale;
+        const fbH = 78 * scale;
+
+        ctx.save();
+        ctx.translate(this.x + shOff, this.y + shOff * 1.12);
+        ctx.rotate(this.angle + Math.PI * 0.5);
+        this.sprites.drawShadow(ctx, 'player_albatroz', frameIdx, 4, fbW * 0.86, fbH * 0.86, 0.28);
+        ctx.restore();
+
+        if (!blinkSkip) {
+          ctx.save();
+          ctx.translate(this.x, this.y);
+          ctx.rotate(this.angle + Math.PI * 0.5);
+          if (!this.sprites.drawFrame(ctx, 'player_albatroz', frameIdx, 4, fbW, fbH, this.flashAlpha)) {
+            ctx.fillStyle = '#d9483a';
+            ctx.beginPath();
+            ctx.moveTo(0, -24);
+            ctx.lineTo(18, 16);
+            ctx.lineTo(-18, 16);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
+          this.drawScarf(ctx);
         }
       }
 

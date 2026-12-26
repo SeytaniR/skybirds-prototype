@@ -46,6 +46,7 @@
       this.fireBtn = document.getElementById('btn-fire');
 
       this.btnCombat = document.getElementById('btn-combat');
+      this.btnHangar = document.getElementById('btn-hangar');
       this.btnWeather = document.getElementById('btn-weather');
       this.weatherPill = document.getElementById('weather-pill');
       this.btnAudio = document.getElementById('btn-audio');
@@ -54,6 +55,29 @@
       this.btnSeed = document.getElementById('btn-seed');
       this.btnHide = document.getElementById('btn-hide');
       this.btnShowFab = document.getElementById('btn-show-hud');
+
+      this.hangarModal = document.getElementById('hangar-modal');
+      this.hangarPreview = document.getElementById('hangar-preview');
+      this.hangarPreviewCtx = this.hangarPreview ? this.hangarPreview.getContext('2d') : null;
+      this.hangarPresetsEl = document.getElementById('hangar-presets');
+      this.hangarSlotsEl = document.getElementById('hangar-slots');
+      this.hangarWeightBadge = document.getElementById('hangar-weight-badge');
+      this.btnHangarClose = document.getElementById('btn-hangar-close');
+      this.btnHangarFly = document.getElementById('btn-hangar-fly');
+      this.hstatSpd = document.getElementById('hstat-spd');
+      this.hstatSpdVal = document.getElementById('hstat-spd-val');
+      this.hstatMan = document.getElementById('hstat-man');
+      this.hstatManVal = document.getElementById('hstat-man-val');
+      this.hstatArm = document.getElementById('hstat-arm');
+      this.hstatArmVal = document.getElementById('hstat-arm-val');
+      this.hstatFir = document.getElementById('hstat-fir');
+      this.hstatFirVal = document.getElementById('hstat-fir-val');
+
+      this.hangarOpen = false;
+      this.draftConfig = null;
+      this.draftBaked = null;
+      this._hangarSpriteCount = -1;
+      this._slotChipMap = {};
 
       this.resultModal = document.getElementById('result-modal');
       this.resultTitle = document.getElementById('result-title');
@@ -69,9 +93,24 @@
       this.lastWeatherText = '';
 
       this._bindButtons();
+      this._initHangar();
     }
 
     _bindButtons() {
+      if (this.btnHangar) {
+        this.btnHangar.addEventListener('click', () => this.openHangar());
+      }
+      if (this.btnHangarClose) {
+        this.btnHangarClose.addEventListener('click', () => this.closeHangar());
+      }
+      if (this.btnHangarFly) {
+        this.btnHangarFly.addEventListener('click', () => {
+          if (this.draftConfig && this.callbacks.onApplyBuild) {
+            this.callbacks.onApplyBuild(this.draftConfig);
+          }
+          this.closeHangar();
+        });
+      }
       if (this.btnCombat) {
         this.btnCombat.addEventListener('click', () => {
           if (this.callbacks.onToggleCombat) {
@@ -158,6 +197,190 @@
           if (this.callbacks.onFreeMode) this.callbacks.onFreeMode();
         });
       }
+    }
+
+    _initHangar() {
+      if (!SB.Modular || !this.hangarSlotsEl || !this.hangarPresetsEl) return;
+      const { SLOT_ORDER, SLOT_LABELS, MODULES, PRESETS, randomConfig } = SB.Modular;
+
+      // Preset pills + randomizer
+      this.hangarPresetsEl.innerHTML = '';
+      PRESETS.forEach((preset) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'hangar-preset-btn';
+        btn.textContent = preset.name;
+        btn.addEventListener('click', () => {
+          this.draftConfig = Object.assign({}, preset.cfg);
+          this._refreshHangarDraft();
+        });
+        this.hangarPresetsEl.appendChild(btn);
+      });
+      const randBtn = document.createElement('button');
+      randBtn.type = 'button';
+      randBtn.className = 'hangar-preset-btn random';
+      randBtn.textContent = 'Aleatório';
+      randBtn.addEventListener('click', () => {
+        this.draftConfig = randomConfig();
+        this._refreshHangarDraft();
+      });
+      this.hangarPresetsEl.appendChild(randBtn);
+
+      // Build all 7 slot chip groups
+      this.hangarSlotsEl.innerHTML = '';
+      this._slotChipMap = {};
+      SLOT_ORDER.forEach((slot) => {
+        const group = document.createElement('div');
+        group.className = 'hslot-group';
+        const lbl = document.createElement('div');
+        lbl.className = 'hslot-label';
+        lbl.textContent = SLOT_LABELS[slot] || slot;
+        group.appendChild(lbl);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'hslot-chips';
+        this._slotChipMap[slot] = {};
+
+        (MODULES[slot] || []).forEach((mod) => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'hchip';
+          chip.innerHTML = '<span class="hchip-name"></span><span class="hchip-tag"></span>';
+          chip.querySelector('.hchip-name').textContent = mod.name;
+          chip.querySelector('.hchip-tag').textContent = mod.tag;
+          chip.addEventListener('click', () => {
+            if (!this.draftConfig) return;
+            this.draftConfig[slot] = mod.id;
+            this._refreshHangarDraft();
+          });
+          chipsWrap.appendChild(chip);
+          this._slotChipMap[slot][mod.id] = chip;
+        });
+
+        group.appendChild(chipsWrap);
+        this.hangarSlotsEl.appendChild(group);
+      });
+    }
+
+    openHangar() {
+      if (!this.hangarModal || !SB.Modular) return;
+      const cur = this.callbacks.getBuildConfig ? this.callbacks.getBuildConfig() : null;
+      this.draftConfig = SB.Modular.sanitizeConfig(cur || SB.Modular.loadSavedConfig());
+      this._refreshHangarDraft();
+      this.hangarOpen = true;
+      this.hangarModal.classList.add('visible');
+      if (this.callbacks.onHangarToggle) this.callbacks.onHangarToggle(true);
+    }
+
+    closeHangar() {
+      if (!this.hangarModal) return;
+      this.hangarOpen = false;
+      this.hangarModal.classList.remove('visible');
+      if (this.callbacks.onHangarToggle) this.callbacks.onHangarToggle(false);
+    }
+
+    _refreshHangarDraft() {
+      if (!SB.Modular || !this.draftConfig) return;
+      const stats = SB.Modular.computeStats(this.draftConfig);
+      this.draftConfig = stats.cfg;
+
+      // Update selected chip highlights
+      SB.Modular.SLOT_ORDER.forEach((slot) => {
+        const map = this._slotChipMap[slot] || {};
+        Object.keys(map).forEach((id) => {
+          map[id].classList.toggle('selected', id === this.draftConfig[slot]);
+        });
+      });
+
+      // Update stat bars
+      if (this.hstatSpd) this.hstatSpd.style.width = stats.speedPct + '%';
+      if (this.hstatSpdVal) this.hstatSpdVal.textContent = Math.round(stats.cruiseSpeed * 0.62);
+      if (this.hstatMan) this.hstatMan.style.width = stats.maneuverPct + '%';
+      if (this.hstatManVal) this.hstatManVal.textContent = stats.turnRate.toFixed(1);
+      if (this.hstatArm) this.hstatArm.style.width = stats.armorPct + '%';
+      if (this.hstatArmVal) this.hstatArmVal.textContent = stats.maxHp;
+      if (this.hstatFir) this.hstatFir.style.width = stats.firepowerPct + '%';
+      if (this.hstatFirVal) this.hstatFirVal.textContent = stats.firepowerPct;
+      if (this.hangarWeightBadge) {
+        this.hangarWeightBadge.textContent = 'PESO ' + stats.totalWeight.toFixed(1) + 't';
+      }
+
+      const sprites = this.callbacks.getSprites ? this.callbacks.getSprites() : null;
+      this.draftBaked = SB.Modular.bakeAircraft(this.draftConfig, sprites);
+      this._hangarSpriteCount = sprites ? sprites.loadedCount : 0;
+    }
+
+    renderHangarPreview(time) {
+      if (!this.hangarOpen || !this.hangarPreviewCtx || !SB.Modular || !this.draftConfig) return;
+      const sprites = this.callbacks.getSprites ? this.callbacks.getSprites() : null;
+      if (!this.draftBaked || (sprites && sprites.loadedCount !== this._hangarSpriteCount)) {
+        this.draftBaked = SB.Modular.bakeAircraft(this.draftConfig, sprites);
+        this._hangarSpriteCount = sprites ? sprites.loadedCount : 0;
+      }
+
+      const ctx = this.hangarPreviewCtx;
+      const w = this.hangarPreview.width;
+      const h = this.hangarPreview.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Subtle animated blueprint radar rings & moving clouds behind aircraft
+      ctx.save();
+      ctx.strokeStyle = 'rgba(220, 200, 148, 0.16)';
+      ctx.lineWidth = 1;
+      for (const r of [42, 72, 96]) {
+        ctx.beginPath();
+        ctx.arc(w * 0.5, h * 0.5, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, 6);
+      ctx.lineTo(w * 0.5, h - 6);
+      ctx.moveTo(6, h * 0.5);
+      ctx.lineTo(w - 6, h * 0.5);
+      ctx.stroke();
+
+      // Gentle scrolling wind streaks
+      ctx.strokeStyle = 'rgba(235, 246, 255, 0.18)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) {
+        const lx = 18 + ((i * 37) % (w - 36));
+        const ly = ((time * 130 + i * 54) % (h + 40)) - 20;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx, ly + 18);
+        ctx.stroke();
+      }
+
+      const bobX = Math.sin(time * 1.4) * 3.5;
+      const bobY = Math.cos(time * 1.8) * 3.0;
+      const drawSize = 158;
+
+      // Soft shadow beneath preview aircraft
+      ctx.save();
+      ctx.translate(w * 0.5 + bobX + 12, h * 0.5 + bobY + 15);
+      ctx.globalAlpha = 0.30;
+      ctx.drawImage(this.draftBaked.shadowCanvas, -drawSize * 0.45, -drawSize * 0.45, drawSize * 0.9, drawSize * 0.9);
+      ctx.restore();
+
+      // Main baked preview + live spinning overlays + sweeping turret!
+      ctx.save();
+      ctx.translate(w * 0.5 + bobX, h * 0.5 + bobY);
+      ctx.rotate(Math.sin(time * 0.9) * 0.08);
+      ctx.drawImage(this.draftBaked.canvas, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+      const boostSim = this.draftConfig.prop === 'rockets' ? (0.45 + 0.35 * Math.sin(time * 3.2)) : 0.15;
+      const turretSweep = Math.PI + Math.sin(time * 1.6) * 1.35;
+      SB.Modular.drawAnimatedOverlays(
+        ctx,
+        this.draftConfig,
+        sprites,
+        this.draftBaked.sockets,
+        drawSize / 192,
+        time,
+        boostSim,
+        turretSweep
+      );
+      ctx.restore();
+      ctx.restore();
     }
 
     setCombatModeUI(label, cls) {

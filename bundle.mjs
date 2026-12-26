@@ -11,6 +11,7 @@ const modules = [
   'src/biomes.js',
   'src/world.js',
   'src/sprites.js',
+  'src/modularBuilder.js',
   'src/combat.js',
   'src/aircraft.js',
   'src/crabBoss.js',
@@ -31,7 +32,19 @@ const sprites = {
   crab_hook: 'assets/sprites/crab_hook.png',
   rad_hazards: 'assets/sprites/rad_hazards.png',
   centipede_parts: 'assets/sprites/centipede_parts.png',
-  kamikaze_drone: 'assets/sprites/kamikaze_drone.png'
+  kamikaze_drone: 'assets/sprites/kamikaze_drone.png',
+  mod_hull_crimson: 'assets/sprites/mod/hull_crimson.png',
+  mod_hull_ironclad: 'assets/sprites/mod/hull_ironclad.png',
+  mod_cabin_ace: 'assets/sprites/mod/cabin_ace.png',
+  mod_cabin_dome: 'assets/sprites/mod/cabin_dome.png',
+  mod_lift_biplane: 'assets/sprites/mod/lift_biplane.png',
+  mod_lift_delta: 'assets/sprites/mod/lift_delta.png',
+  mod_lift_rotors: 'assets/sprites/mod/lift_rotors.png',
+  mod_prop_rockets: 'assets/sprites/mod/prop_rockets.png',
+  mod_wpn_mg: 'assets/sprites/mod/wpn_mg.png',
+  mod_wpn_cannon: 'assets/sprites/mod/wpn_cannon.png',
+  mod_wpn_side_pod: 'assets/sprites/mod/wpn_side_pod.png',
+  mod_wpn_turret: 'assets/sprites/mod/wpn_turret.png'
 };
 
 let html = fs.readFileSync(indexPath, 'utf8');

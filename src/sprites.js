@@ -2,13 +2,25 @@
   'use strict';
 
   const DEFAULT_PATHS = {
-    player_albatroz: 'assets/sprites/player_albatroz.png?v=5',
-    crab_hull: 'assets/sprites/crab_hull.png?v=5',
-    crab_turret: 'assets/sprites/crab_turret.png?v=5',
-    crab_hook: 'assets/sprites/crab_hook.png?v=5',
-    rad_hazards: 'assets/sprites/rad_hazards.png?v=5',
-    centipede_parts: 'assets/sprites/centipede_parts.png?v=5',
-    kamikaze_drone: 'assets/sprites/kamikaze_drone.png?v=5'
+    player_albatroz: 'assets/sprites/player_albatroz.png?v=6',
+    crab_hull: 'assets/sprites/crab_hull.png?v=6',
+    crab_turret: 'assets/sprites/crab_turret.png?v=6',
+    crab_hook: 'assets/sprites/crab_hook.png?v=6',
+    rad_hazards: 'assets/sprites/rad_hazards.png?v=6',
+    centipede_parts: 'assets/sprites/centipede_parts.png?v=6',
+    kamikaze_drone: 'assets/sprites/kamikaze_drone.png?v=6',
+    mod_hull_crimson: 'assets/sprites/mod/hull_crimson.png?v=6',
+    mod_hull_ironclad: 'assets/sprites/mod/hull_ironclad.png?v=6',
+    mod_cabin_ace: 'assets/sprites/mod/cabin_ace.png?v=6',
+    mod_cabin_dome: 'assets/sprites/mod/cabin_dome.png?v=6',
+    mod_lift_biplane: 'assets/sprites/mod/lift_biplane.png?v=6',
+    mod_lift_delta: 'assets/sprites/mod/lift_delta.png?v=6',
+    mod_lift_rotors: 'assets/sprites/mod/lift_rotors.png?v=6',
+    mod_prop_rockets: 'assets/sprites/mod/prop_rockets.png?v=6',
+    mod_wpn_mg: 'assets/sprites/mod/wpn_mg.png?v=6',
+    mod_wpn_cannon: 'assets/sprites/mod/wpn_cannon.png?v=6',
+    mod_wpn_side_pod: 'assets/sprites/mod/wpn_side_pod.png?v=6',
+    mod_wpn_turret: 'assets/sprites/mod/wpn_turret.png?v=6'
   };
 
   class SpriteBank {

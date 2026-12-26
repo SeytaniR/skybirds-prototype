@@ -295,6 +295,24 @@
       this._noiseBurst('lowpass', 1350, 80, 0.58, 0.38);
     }
 
+    playHeavyCannon() {
+      this._tone('triangle', 210, 58, 0.22, 0.22);
+      this._noiseBurst('lowpass', 880, 140, 0.22, 0.18);
+    }
+
+    playMissileLaunch() {
+      this._noiseBurst('bandpass', 1600, 720, 0.28, 0.14);
+      this._tone('sawtooth', 420, 920, 0.18, 0.08);
+    }
+
+    playMineDrop() {
+      this._tone('square', 320, 190, 0.09, 0.09);
+    }
+
+    playTurretPop() {
+      this._tone('triangle', 640, 290, 0.055, 0.06);
+    }
+
     playBiomeChime(notes) {
       if (!this._canPlay() || !notes) return;
       try {

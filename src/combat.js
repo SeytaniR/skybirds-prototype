@@ -39,17 +39,83 @@
       ];
     }
 
-    spawnPlayerBullet(x, y, angle, speed = 720, damage = 12) {
+    spawnPlayerBullet(x, y, angle, speed = 720, damage = 12, opts) {
+      const kind = (opts && opts.kind) || 'tracer';
       this.playerBullets.push({
         x, y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         angle,
+        speed,
         damage,
+        kind,
         life: 0,
-        maxLife: 1.05,
-        r: 4.5
+        maxLife: (opts && opts.maxLife) || (kind === 'heavy' ? 1.25 : kind === 'missile' ? 2.4 : kind === 'mine' ? 9.0 : kind === 'flame' ? 0.34 : 1.05),
+        r: (opts && opts.r) || (kind === 'heavy' ? 7.5 : kind === 'missile' ? 6 : kind === 'mine' ? 10 : kind === 'flame' ? 12 : 4.5),
+        turnRate: (opts && opts.turnRate) || 4.2,
+        aoeRadius: (opts && opts.aoeRadius) || 126
       });
+    }
+
+    _findNearestTarget(x, y, bossList, kamikaze) {
+      let best = null;
+      let bestDist = Infinity;
+      if (kamikaze && kamikaze.drones.length > 0) {
+        const pt = kamikaze.getClosestPoint(x, y);
+        if (pt) {
+          const d = Math.hypot(pt.x - x, pt.y - y);
+          if (d < bestDist) {
+            bestDist = d;
+            best = pt;
+          }
+        }
+      }
+      for (let j = 0; j < bossList.length; j++) {
+        const target = bossList[j];
+        if (!target || !target.active || target.defeated || target.hp <= 0) continue;
+        const pt = target.getClosestPoint ? target.getClosestPoint(x, y) : { x: target.x, y: target.y };
+        if (!pt) continue;
+        const d = Math.hypot(pt.x - x, pt.y - y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = pt;
+        }
+      }
+      return best;
+    }
+
+    _detonateMine(b, aircraft, bossList, kamikaze, audio) {
+      const R = b.aoeRadius || 126;
+      this.spawnExplosion(b.x, b.y, 0.9);
+      this.addShake(4.2, 0.22);
+      if (audio) audio.playExplosion(0.85);
+
+      if (kamikaze && kamikaze.drones.length > 0) {
+        for (let k = kamikaze.drones.length - 1; k >= 0; k--) {
+          const dr = kamikaze.drones[k];
+          if (!dr || dr.hp <= 0) continue;
+          if (Math.hypot(dr.x - b.x, dr.y - b.y) <= R + dr.radius) {
+            dr.hp -= b.damage;
+            dr.flash = 0.9;
+            if (dr.hp <= 0) {
+              kamikaze.detonateDrone(k, aircraft, bossList, this, audio, 'MINA!');
+            }
+          }
+        }
+      }
+      for (let j = 0; j < bossList.length; j++) {
+        const target = bossList[j];
+        if (!target || !target.active || target.defeated || target.hp <= 0) continue;
+        const pt = target.getClosestPoint ? target.getClosestPoint(b.x, b.y) : { x: target.x, y: target.y };
+        if (!pt) continue;
+        if (Math.hypot(pt.x - b.x, pt.y - b.y) <= R + (target.radius || 28)) {
+          if (target.checkBulletHit) {
+            target.checkBulletHit(pt.x, pt.y, R * 0.45, b.damage, this, audio);
+          } else {
+            target.takeDamage(b.damage, b.x, b.y, this, audio);
+          }
+        }
+      }
     }
 
     spawnEnemyBullet(x, y, angle, speed, damage, radius, kind) {
@@ -153,11 +219,54 @@
       for (let i = this.playerBullets.length - 1; i >= 0; i--) {
         const b = this.playerBullets[i];
         b.life += dt;
+
+        if (b.life >= b.maxLife) {
+          if (b.kind === 'mine') {
+            this._detonateMine(b, aircraft, bossList, kamikaze, audio);
+          }
+          this.playerBullets.splice(i, 1);
+          continue;
+        }
+
+        if (b.kind === 'missile') {
+          const target = this._findNearestTarget(b.x, b.y, bossList, kamikaze);
+          if (target) {
+            const desired = Math.atan2(target.y - b.y, target.x - b.x);
+            let diff = (desired - b.angle) % (Math.PI * 2);
+            if (diff > Math.PI) diff -= Math.PI * 2;
+            if (diff < -Math.PI) diff += Math.PI * 2;
+            const maxStep = (b.turnRate || 4.2) * dt;
+            b.angle += Math.max(-maxStep, Math.min(maxStep, diff));
+          }
+          const spd = b.speed || 460;
+          b.vx = Math.cos(b.angle) * spd;
+          b.vy = Math.sin(b.angle) * spd;
+          if (Math.random() < 0.65) {
+            this.spawnSmoke(b.x - Math.cos(b.angle) * 8, b.y - Math.sin(b.angle) * 8, 0, 0, 4.0, 0.28);
+          }
+        } else if (b.kind === 'mine') {
+          const damp = Math.pow(0.06, dt);
+          b.vx *= damp;
+          b.vy *= damp;
+          b.angle += dt * 1.4;
+        } else if (b.kind === 'flame') {
+          b.vx *= Math.pow(0.18, dt);
+          b.vy *= Math.pow(0.18, dt);
+          b.r += dt * 18;
+        }
+
         b.x += b.vx * dt;
         b.y += b.vy * dt;
 
-        if (b.life >= b.maxLife) {
-          this.playerBullets.splice(i, 1);
+        // Proximity detonation for aerial mines
+        if (b.kind === 'mine') {
+          if (b.life > 0.35) {
+            const nearest = this._findNearestTarget(b.x, b.y, bossList, kamikaze);
+            if (nearest && Math.hypot(nearest.x - b.x, nearest.y - b.y) <= 58) {
+              this._detonateMine(b, aircraft, bossList, kamikaze, audio);
+              this.playerBullets.splice(i, 1);
+            }
+          }
           continue;
         }
 
@@ -189,6 +298,13 @@
           }
         }
         if (hit) {
+          if (b.kind === 'heavy') {
+            this.spawnExplosion(b.x, b.y, 0.48);
+            this.addShake(2.4, 0.12);
+          } else if (b.kind === 'missile') {
+            this.spawnExplosion(b.x, b.y, 0.56);
+            this.addShake(2.8, 0.14);
+          }
           this.playerBullets.splice(i, 1);
         }
       }
@@ -255,24 +371,118 @@
     }
 
     drawProjectiles(ctx) {
-      // Player golden brass tracer rounds
+      // Player modular projectiles: tracer, heavy shell, homing missile, proximity mine, turbo flame
       if (this.playerBullets.length > 0) {
         ctx.save();
         ctx.lineCap = 'round';
         for (let i = 0; i < this.playerBullets.length; i++) {
           const b = this.playerBullets[i];
-          const tx = b.x - Math.cos(b.angle) * 14;
-          const ty = b.y - Math.sin(b.angle) * 14;
-          ctx.strokeStyle = '#ffbc38';
-          ctx.lineWidth = 4.6;
-          ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
+          const k = b.kind || 'tracer';
+          if (k === 'heavy') {
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.rotate(b.angle);
+            ctx.fillStyle = 'rgba(255, 132, 34, 0.45)';
+            ctx.beginPath();
+            ctx.ellipse(-4, 0, 15, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#3a2214';
+            ctx.strokeStyle = '#ffbc48';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 10, 5.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fff8c8';
+            ctx.beginPath();
+            ctx.arc(4, 0, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else if (k === 'missile') {
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.rotate(b.angle);
+            // Exhaust tail
+            ctx.fillStyle = '#ff9830';
+            ctx.beginPath();
+            ctx.moveTo(-6, -3);
+            ctx.lineTo(-16, 0);
+            ctx.lineTo(-6, 3);
+            ctx.closePath();
+            ctx.fill();
+            // Missile body
+            ctx.fillStyle = '#d8d2c4';
+            ctx.strokeStyle = '#2d241c';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(9, 0);
+            ctx.lineTo(-6, -3.5);
+            ctx.lineTo(-6, 3.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Red nose tip
+            ctx.fillStyle = '#e83e32';
+            ctx.beginPath();
+            ctx.arc(5, 0, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else if (k === 'mine') {
+            const pulse = 0.5 + 0.5 * Math.sin(b.life * 10);
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            // Faint proximity warning ring
+            ctx.strokeStyle = 'rgba(255, 168, 56, ' + (0.22 + pulse * 0.25).toFixed(3) + ')';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.arc(0, 0, 28 + pulse * 4, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // Iron naval-style aerial mine body with spikes
+            ctx.rotate(b.angle);
+            ctx.fillStyle = '#2c343a';
+            ctx.strokeStyle = '#d8b468';
+            ctx.lineWidth = 1.6;
+            for (let s = 0; s < 6; s++) {
+              const sa = (s * Math.PI) / 3;
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(sa) * 7, Math.sin(sa) * 7);
+              ctx.lineTo(Math.cos(sa) * 13, Math.sin(sa) * 13);
+              ctx.stroke();
+            }
+            ctx.beginPath();
+            ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            // Blinking amber beacon
+            ctx.fillStyle = pulse > 0.55 ? '#ff5030' : '#ffcf56';
+            ctx.beginPath();
+            ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else if (k === 'flame') {
+            const inv = 1 - b.life / b.maxLife;
+            ctx.fillStyle = inv > 0.5
+              ? 'rgba(255, 224, 96, ' + (inv * 0.72).toFixed(3) + ')'
+              : 'rgba(255, 102, 28, ' + (inv * 0.65).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r * (0.65 + (1 - inv) * 0.55), 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const tx = b.x - Math.cos(b.angle) * 14;
+            const ty = b.y - Math.sin(b.angle) * 14;
+            ctx.strokeStyle = '#ffbc38';
+            ctx.lineWidth = 4.6;
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
 
-          ctx.strokeStyle = '#fff9d6';
-          ctx.lineWidth = 2.0;
-          ctx.stroke();
+            ctx.strokeStyle = '#fff9d6';
+            ctx.lineWidth = 2.0;
+            ctx.stroke();
+          }
         }
         ctx.restore();
       }

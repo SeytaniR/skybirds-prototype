@@ -478,6 +478,240 @@
       pointer-events: auto;
     }
 
+    .hud-btn.hangar-btn {
+      background: linear-gradient(180deg, rgba(212, 162, 54, 0.90), rgba(138, 92, 24, 0.94));
+      border-color: #ffe8a6;
+      color: #fffaf0;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Modular Aircraft Hangar Modal (NO backdrop-filter blur for max mobile FPS!) */
+    #hangar-modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(6, 12, 18, 0.80);
+      z-index: 40;
+      padding: 10px;
+      pointer-events: auto;
+    }
+    #hangar-modal.visible { display: flex; }
+    #hangar-card {
+      width: min(740px, calc(100vw - 20px));
+      max-height: calc(100vh - 20px);
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+    #hangar-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid rgba(214, 174, 96, 0.35);
+      padding-bottom: 7px;
+    }
+    #hangar-title {
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: 0.09em;
+      color: #ffd87a;
+      text-transform: uppercase;
+    }
+    #hangar-sub {
+      font-size: 10px;
+      color: rgba(244, 232, 204, 0.78);
+    }
+    #hangar-body {
+      display: grid;
+      grid-template-columns: 232px 1fr;
+      gap: 14px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    #hangar-left {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+    }
+    #hangar-preview-wrap {
+      position: relative;
+      width: 212px;
+      height: 212px;
+      border-radius: 14px;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(44, 114, 162, 0.85), rgba(14, 42, 68, 0.96) 72%, rgba(8, 22, 36, 1));
+      border: 1.5px solid rgba(226, 184, 96, 0.72);
+      box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #hangar-preview {
+      width: 210px;
+      height: 210px;
+      display: block;
+    }
+    #hangar-weight-badge {
+      position: absolute;
+      bottom: 6px;
+      right: 6px;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(12, 18, 24, 0.86);
+      border: 1px solid rgba(214, 174, 96, 0.55);
+      color: #f6dc9b;
+    }
+    #hangar-presets {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px;
+      width: 100%;
+    }
+    .hangar-preset-btn {
+      appearance: none;
+      border: 1px solid rgba(214, 174, 96, 0.55);
+      background: rgba(24, 34, 44, 0.92);
+      color: #f2e0b6;
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .hangar-preset-btn:hover { border-color: #ffd87a; color: #fff8e2; }
+    .hangar-preset-btn.random {
+      background: rgba(74, 52, 108, 0.85);
+      border-color: #c8a2ff;
+      color: #f2e8ff;
+    }
+    #hangar-stats {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: rgba(10, 16, 22, 0.72);
+      border: 1px solid rgba(214, 174, 96, 0.30);
+    }
+    .hstat-row {
+      display: grid;
+      grid-template-columns: 64px 1fr 28px;
+      align-items: center;
+      gap: 6px;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #ead8b0;
+    }
+    .hstat-bar {
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09);
+      overflow: hidden;
+    }
+    .hstat-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.16s ease;
+    }
+    .hstat-fill.spd { background: linear-gradient(90deg, #2b8bc9, #6bd8ff); }
+    .hstat-fill.man { background: linear-gradient(90deg, #32a852, #8eff78); }
+    .hstat-fill.arm { background: linear-gradient(90deg, #c97b28, #ffd064); }
+    .hstat-fill.fir { background: linear-gradient(90deg, #c9382e, #ff7e48); }
+    .hstat-val {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: #fff2cc;
+      font-size: 9px;
+    }
+    #hangar-slots {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding-right: 4px;
+      touch-action: pan-y;
+    }
+    .hslot-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 10px;
+      background: rgba(12, 18, 26, 0.65);
+      border: 1px solid rgba(214, 174, 96, 0.25);
+    }
+    .hslot-label {
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #e6c16c;
+    }
+    .hslot-chips {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+      gap: 5px;
+    }
+    .hchip {
+      appearance: none;
+      text-align: left;
+      padding: 5px 7px;
+      border-radius: 8px;
+      background: rgba(24, 34, 44, 0.88);
+      border: 1.5px solid rgba(214, 174, 96, 0.28);
+      color: #e9dec2;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .hchip:hover { border-color: rgba(240, 200, 110, 0.72); }
+    .hchip.selected {
+      background: linear-gradient(180deg, rgba(168, 122, 34, 0.55), rgba(88, 60, 18, 0.68));
+      border-color: #ffd875;
+      color: #fffaf0;
+      box-shadow: inset 0 1px 0 rgba(255, 244, 196, 0.25);
+    }
+    .hchip-name {
+      font-size: 10.5px;
+      font-weight: 800;
+      line-height: 1.15;
+    }
+    .hchip-tag {
+      font-size: 8.5px;
+      color: rgba(240, 224, 186, 0.82);
+      line-height: 1.15;
+    }
+    #hangar-footer {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 8px;
+      border-top: 1px solid rgba(214, 174, 96, 0.30);
+      padding-top: 8px;
+    }
+    #btn-hangar-fly {
+      background: linear-gradient(180deg, #e05e36, #a82e1e);
+      border-color: #ffd97a;
+      color: #fff8e8;
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      padding: 9px 20px;
+    }
+
     @media (max-width: 640px) {
       #minimap-ring { width: 72px; height: 72px; }
       #player-hp-wrap { width: 96px; }
@@ -490,6 +724,23 @@
         width: min(230px, calc(100vw - 170px));
         padding: 5px 10px 6px;
       }
+      #hangar-card { padding: 10px 11px; gap: 7px; }
+      #hangar-body {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+        gap: 8px;
+      }
+      #hangar-left {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+      }
+      #hangar-preview-wrap { width: 132px; height: 132px; }
+      #hangar-preview { width: 130px; height: 130px; }
+      #hangar-stats { flex: 1; min-width: 150px; padding: 5px 7px; }
+      #hangar-presets { order: 3; }
+      .hslot-chips { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
       #biome-banner { top: 132px; max-width: calc(100vw - 24px); padding: 5px 12px; }
       #biome-name { font-size: 11px; }
       #action-bar { max-width: 210px; gap: 4px; }
@@ -542,6 +793,7 @@
 
     <!-- Top-right Action Bar -->
     <div id="action-bar">
+      <button id="btn-hangar" class="hud-btn hangar-btn" type="button">Hangar</button>
       <button id="btn-combat" class="hud-btn combat-on" type="button">Chefe: Drones</button>
       <button id="btn-weather" class="hud-btn" type="button">Clima: Auto</button>
       <button id="btn-audio" class="hud-btn" type="button">Som: OFF</button>
@@ -553,8 +805,8 @@
 
     <!-- Welcome Toast -->
     <div id="welcome-toast" class="brass-panel">
-      <div id="welcome-title">ALBATROZ MK.I vs DRONES KAMIKAZE</div>
-      <div id="welcome-desc">Desvie da <b>trajetória curva</b> e da <b>explosão em área</b>! Use <b>Chefe</b> para alternar inimigos &middot; <b>Shift</b> Turbo</div>
+      <div id="welcome-title">AVIÃO MODULAR — HANGAR ATIVO!</div>
+      <div id="welcome-desc">Toque em <b>Hangar</b> para trocar <b>chassi, cabine, asas/rotores, foguetes e armas</b> &middot; <b>432 combinações!</b></div>
     </div>
 
     <!-- Bottom-right Fire + Boost Controls -->
@@ -565,6 +817,38 @@
       <div id="touch-buttons">
         <button id="btn-fire" class="active" type="button">TIRO<br>AUTO</button>
         <button id="btn-boost" type="button">TURBO</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modular Aircraft Hangar Modal -->
+  <div id="hangar-modal">
+    <div id="hangar-card" class="brass-panel">
+      <div id="hangar-header">
+        <div>
+          <div id="hangar-title">Hangar Modular</div>
+          <div id="hangar-sub">Monte sua aeronave — 7 encaixes, 12 módulos ilustrados</div>
+        </div>
+        <button id="btn-hangar-close" class="hud-btn" type="button">Fechar</button>
+      </div>
+      <div id="hangar-body">
+        <div id="hangar-left">
+          <div id="hangar-preview-wrap">
+            <canvas id="hangar-preview" width="210" height="210"></canvas>
+            <div id="hangar-weight-badge">PESO 3.0t</div>
+          </div>
+          <div id="hangar-presets"></div>
+          <div id="hangar-stats">
+            <div class="hstat-row"><span>Velocidade</span><div class="hstat-bar"><div id="hstat-spd" class="hstat-fill spd"></div></div><span id="hstat-spd-val" class="hstat-val">0</span></div>
+            <div class="hstat-row"><span>Manobra</span><div class="hstat-bar"><div id="hstat-man" class="hstat-fill man"></div></div><span id="hstat-man-val" class="hstat-val">0</span></div>
+            <div class="hstat-row"><span>Blindagem</span><div class="hstat-bar"><div id="hstat-arm" class="hstat-fill arm"></div></div><span id="hstat-arm-val" class="hstat-val">0</span></div>
+            <div class="hstat-row"><span>Fogo</span><div class="hstat-bar"><div id="hstat-fir" class="hstat-fill fir"></div></div><span id="hstat-fir-val" class="hstat-val">0</span></div>
+          </div>
+        </div>
+        <div id="hangar-slots"></div>
+      </div>
+      <div id="hangar-footer">
+        <button id="btn-hangar-fly" class="hud-btn" type="button">VOAR AGORA!</button>
       </div>
     </div>
   </div>
@@ -583,20 +867,21 @@
 
   <button id="btn-show-hud" class="hud-btn" type="button">Mostrar HUD</button>
 
-  <script src="src/noise.js?v=5"></script>
-  <script src="src/biomes.js?v=5"></script>
-  <script src="src/world.js?v=5"></script>
-  <script src="src/sprites.js?v=5"></script>
-  <script src="src/combat.js?v=5"></script>
-  <script src="src/aircraft.js?v=5"></script>
-  <script src="src/crabBoss.js?v=5"></script>
-  <script src="src/centipedeBoss.js?v=5"></script>
-  <script src="src/kamikazeDrones.js?v=5"></script>
-  <script src="src/weather.js?v=5"></script>
-  <script src="src/atmosphere.js?v=5"></script>
-  <script src="src/audio.js?v=5"></script>
-  <script src="src/controls.js?v=5"></script>
-  <script src="src/hud.js?v=5"></script>
-  <script src="src/main.js?v=5"></script>
+  <script src="src/noise.js?v=6"></script>
+  <script src="src/biomes.js?v=6"></script>
+  <script src="src/world.js?v=6"></script>
+  <script src="src/sprites.js?v=6"></script>
+  <script src="src/modularBuilder.js?v=6"></script>
+  <script src="src/combat.js?v=6"></script>
+  <script src="src/aircraft.js?v=6"></script>
+  <script src="src/crabBoss.js?v=6"></script>
+  <script src="src/centipedeBoss.js?v=6"></script>
+  <script src="src/kamikazeDrones.js?v=6"></script>
+  <script src="src/weather.js?v=6"></script>
+  <script src="src/atmosphere.js?v=6"></script>
+  <script src="src/audio.js?v=6"></script>
+  <script src="src/controls.js?v=6"></script>
+  <script src="src/hud.js?v=6"></script>
+  <script src="src/main.js?v=6"></script>
 </body>
 </html>
