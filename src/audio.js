@@ -313,6 +313,32 @@
       this._tone('triangle', 640, 290, 0.055, 0.06);
     }
 
+    playGatlingTick() {
+      if (!this._canPlay()) return;
+      const now = this.ctx.currentTime;
+      if (now - this._lastShootTime < 0.055) return;
+      this._lastShootTime = now;
+      this._tone('sawtooth', 380 + Math.random() * 90, 150, 0.045, 0.055);
+    }
+
+    playTeslaZap() {
+      this._tone('sawtooth', 1240, 280, 0.14, 0.11);
+      this._noiseBurst('bandpass', 2800, 1100, 0.12, 0.09);
+    }
+
+    playFlamerPuff() {
+      if (!this._canPlay()) return;
+      const now = this.ctx.currentTime;
+      if (now - this._lastShootTime < 0.075) return;
+      this._lastShootTime = now;
+      this._noiseBurst('lowpass', 920, 320, 0.12, 0.09);
+    }
+
+    playShieldHit() {
+      this._tone('sine', 960, 420, 0.2, 0.18);
+      this._tone('triangle', 1420, 680, 0.16, 0.1);
+    }
+
     playBiomeChime(notes) {
       if (!this._canPlay() || !notes) return;
       try {

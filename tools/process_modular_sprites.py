@@ -1,23 +1,37 @@
 #!/usr/bin/env python3
 """
-Extract all 12 modular aircraft PNG sprites from 3 chroma-key (#00FF00) 2x2 sheets
-into /home/antigravity/skybirds-proto/assets/sprites/mod/, measure exact rotor hub
-positions, and render a 6-combo visual validation sheet (/tmp/modular_combos_preview.png).
+Extract all 23 modular aircraft PNG sprites from 6 chroma-key (#00FF00) 2x2 sheets
+into /home/antigravity/skybirds-proto/assets/sprites/mod/, measure exact socket
+positions for all 4 hulls, and render visual verification sheets:
+  - /tmp/modular_v2_grid.png (4x4: all 4 hulls x all 4 lifts)
+  - /tmp/modular_v2_weapons.png (5 iconic presets + overlays)
 """
 import os
 from collections import deque
 from PIL import Image, ImageDraw
 
 ARTIFACT_DIR = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/be7e8b46-3340-4461-858e-dd7be70c6e47"
+
 BODIES_SRC = os.path.join(ARTIFACT_DIR, "sprite_mod_bodies_1798307651927.jpg")
 FLIGHT_SRC = os.path.join(ARTIFACT_DIR, "sprite_mod_flight_1798307649104.jpg")
 WEAPONS_SRC = os.path.join(ARTIFACT_DIR, "sprite_mod_weapons_1798307648757.jpg")
 
+BODIES_V2_SRC = os.path.join(ARTIFACT_DIR, "sprite_mod_bodies_v2_1798309698016.jpg")
+FLIGHT_V2_SRC = os.path.join(ARTIFACT_DIR, "sprite_mod_flight_v2_1798309705006.jpg")
+WEAPONS_V2_SRC = os.path.join(ARTIFACT_DIR, "sprite_mod_weapons_v2_1798309701400.jpg")
+
 OUT_DIR = "/home/antigravity/skybirds-proto/assets/sprites/mod"
-PREVIEW = "/tmp/modular_combos_preview.png"
+GRID_PREVIEW = "/tmp/modular_v2_grid.png"
+PRESET_PREVIEW = "/tmp/modular_v2_weapons.png"
+
+
+def is_cyan_glow(r, g, b):
+    return b > 135 and g > 135 and r < 115
 
 
 def is_green_bg(r, g, b):
+    if is_cyan_glow(r, g, b):
+        return False
     return g > 105 and (g - max(r, b)) > 36
 
 
@@ -52,23 +66,26 @@ def remove_chroma_green(cell_img):
         if y > 0: try_seed(x, y - 1)
         if y + 1 < h: try_seed(x, y + 1)
 
-    # Remove enclosed bright neon-green pockets (truss triangles, gun brackets, rocket yoke, struts)
+    # Remove enclosed bright neon-green pockets (truss triangles, gun brackets, yokes)
     for y in range(h):
         for x in range(w):
             idx = y * w + x
             if bg[idx]:
                 continue
             r, g, b, _ = px[x, y]
-            if g > 125 and (g - max(r, b)) > 55:
+            if not is_cyan_glow(r, g, b) and g > 125 and (g - max(r, b)) > 55:
                 bg[idx] = 1
 
-    # Soft feather & green spill suppression
+    # Soft feather & green spill suppression (preserving electric cyan & warm orange glows)
     for y in range(h):
         for x in range(w):
             idx = y * w + x
             r, g, b, _ = px[x, y]
             if bg[idx]:
                 px[x, y] = (0, 0, 0, 0)
+                continue
+
+            if is_cyan_glow(r, g, b):
                 continue
 
             near_bg = (
@@ -134,7 +151,7 @@ def fit_box(im, tw, th, pad_ratio=0.04, anchor_y=0.5):
     return out
 
 
-def fit_turret_pivot(im, size=64, pivot_y=0.68):
+def fit_turret_pivot(im, size=64, pivot_y=0.66):
     bbox = alpha_bbox(im)
     crop = im.crop(bbox)
     cw, ch = crop.size
@@ -163,70 +180,159 @@ def split_2x2(path):
     ]
 
 
+def measure_hull(im, name):
+    """Find dark hollow cockpit center Y, max horizontal width Y (side wing collars), nose & tail bounds."""
+    w, h = im.size
+    px = im.load()
+    bbox = alpha_bbox(im)
+    minx, miny, maxx, maxy = bbox
+
+    # Find widest row in middle band (30%-65% height) -> side wing collars
+    best_span = -1
+    collar_ys = []
+    for y in range(int(h * 0.25), int(h * 0.68)):
+        xs = [x for x in range(w) if px[x, y][3] > 120]
+        if xs:
+            span = xs[-1] - xs[0]
+            if span > best_span:
+                best_span = span
+                collar_ys = [y]
+            elif span >= best_span - 2:
+                collar_ys.append(y)
+    wing_y = sum(collar_ys) / max(1, len(collar_ys))
+
+    # Find dark hollow cockpit pixels near center column (within ±12px of w/2)
+    dark_ys = []
+    for y in range(int(h * 0.25), int(h * 0.72)):
+        for x in range(w // 2 - 12, w // 2 + 13):
+            r, g, b, a = px[x, y]
+            if a > 200 and (r + g + b) / 3 < 72:
+                dark_ys.append(y)
+    cab_y = sum(dark_ys) / len(dark_ys) if dark_ys else wing_y
+
+    # Measure inner cockpit diameter roughly at cab_y
+    cy_i = int(round(cab_y))
+    hole_xs = [x for x in range(w // 2 - 22, w // 2 + 23) if px[x, cy_i][3] > 200 and (px[x, cy_i][0] + px[x, cy_i][1] + px[x, cy_i][2]) / 3 < 95]
+    hole_w = (hole_xs[-1] - hole_xs[0] + 1) if hole_xs else 26
+
+    # Scale to 112x112 drawn centered at (0, 0) in 192x192 baked space
+    k = 112.0 / 128.0
+    print(
+        f"HULL {name:8s}: bbox={bbox} raw_wingY={wing_y:.1f} raw_span={best_span} "
+        f"raw_cabY={cab_y:.1f} hole_w={hole_w} -> baked: cabY={(cab_y-64)*k:.1f}, "
+        f"wingY={(wing_y-64)*k:.1f}, halfW={best_span*0.5*k:.1f}, "
+        f"noseY={(miny-64)*k:.1f}, tailY={(maxy-64)*k:.1f}"
+    )
+
+
+HULL_SOCKETS = {
+    "crimson": {
+        "hullSize": 112, "cabY": -11.0, "cabSize": 46,
+        "wingY": -8.0, "sideX": 40, "frontY": -56,
+        "propY": -52, "rearPropY": 24, "rearY": 24,
+        "rocketX": 20, "rocketY": 56, "pulseX": 24, "pulseY": 54, "turbineY": 58,
+    },
+    "ironclad": {
+        "hullSize": 112, "cabY": -7.5, "cabSize": 48,
+        "wingY": -7.0, "sideX": 44, "frontY": -56,
+        "propY": -49, "rearPropY": 26, "rearY": 26,
+        "rocketX": 20, "rocketY": 60, "pulseX": 25, "pulseY": 56, "turbineY": 60,
+    },
+    "stealth": {
+        "hullSize": 114, "cabY": -8.0, "cabSize": 44,
+        "wingY": -6.0, "sideX": 44, "frontY": -55,
+        "propY": -50, "rearPropY": 24, "rearY": 24,
+        "rocketX": 20, "rocketY": 56, "pulseX": 24, "pulseY": 54, "turbineY": 58,
+    },
+    "royal": {
+        "hullSize": 116, "cabY": -7.0, "cabSize": 48,
+        "wingY": -7.0, "sideX": 50, "frontY": -56,
+        "propY": -50, "rearPropY": 28, "rearY": 26,
+        "rocketX": 22, "rocketY": 60, "pulseX": 26, "pulseY": 56, "turbineY": 60,
+    },
+}
+
+
 def compose_plane(mods, cfg):
     """Compose a 192x192 preview matching src/modularBuilder.js coordinates."""
     canvas = Image.new("RGBA", (192, 192), (0, 0, 0, 0))
     cx, cy = 96, 96
+    sk = HULL_SOCKETS[cfg["hull"]]
 
     def paste_at(key, dx, dy, dw, dh):
         im = mods[key].resize((dw, dh), Image.LANCZOS)
         canvas.alpha_composite(im, (int(round(cx + dx - dw / 2)), int(round(cy + dy - dh / 2))))
 
-    is_iron = cfg["hull"] == "ironclad"
-
-    # Layer 1: Rear Rocket Boosters (under wings/hull)
+    # Layer 1: Rear propulsor
     if cfg["prop"] == "rockets":
-        paste_at("prop_rockets", 0, 26 if is_iron else 22, 82, 82)
+        paste_at("prop_rockets", 0, sk["rearPropY"], 86, 84)
+    elif cfg["prop"] == "turbine":
+        paste_at("prop_turbine", 0, sk["rearPropY"] + 8, 72, 72)
+    elif cfg["prop"] == "pulse":
+        paste_at("prop_pulse", 0, sk["rearPropY"] + 2, 86, 78)
 
     # Layer 2: Lift (Wings or Twin Rotor Struts)
+    wy = sk["wingY"]
     if cfg["lift"] == "biplane":
-        paste_at("lift_biplane", 0, -10, 178, 118)
+        paste_at("lift_biplane", 0, wy, 178, 118)
     elif cfg["lift"] == "delta":
-        paste_at("lift_delta", 0, -2, 176, 116)
+        paste_at("lift_delta", 0, wy + 5, 176, 116)
+    elif cfg["lift"] == "swept":
+        paste_at("lift_swept", 0, wy - 4, 178, 118)
     elif cfg["lift"] == "rotors":
-        paste_at("lift_rotors", 0, -4, 176, 116)
+        paste_at("lift_rotors", 0, wy + 2, 176, 116)
 
     # Layer 3: Side weapon pods
-    if cfg["side"] in ("missiles", "wing_guns"):
-        sx = 44 if is_iron else 38
-        sy = -8 if cfg["lift"] == "biplane" else (2 if cfg["lift"] == "delta" else -6)
-        key = "wpn_side_pod" if cfg["side"] == "missiles" else "wpn_mg"
-        sz = 40 if cfg["side"] == "missiles" else 34
-        paste_at(key, -sx, sy, sz, sz)
-        paste_at(key, sx, sy, sz, sz)
+    sx = sk["sideX"]
+    sy = wy + (2 if cfg["lift"] == "delta" else (-4 if cfg["lift"] == "swept" else 0))
+    if cfg["side"] == "missiles":
+        paste_at("wpn_side_pod", -sx, sy, 38, 38)
+        paste_at("wpn_side_pod", sx, sy, 38, 38)
+    elif cfg["side"] == "wing_guns":
+        paste_at("wpn_mg", -sx, sy - 2, 34, 34)
+        paste_at("wpn_mg", sx, sy - 2, 34, 34)
+    elif cfg["side"] == "flamer":
+        paste_at("wpn_flamer", -sx, sy - 2, 36, 36)
+        paste_at("wpn_flamer", sx, sy - 2, 36, 36)
 
-    # Layer 4: Front weapon (under nose edge)
+    # Layer 4: Front weapon
+    fy = sk["frontY"]
     if cfg["front"] == "mg":
-        paste_at("wpn_mg", 0, -54 if is_iron else -56, 36, 36)
+        paste_at("wpn_mg", 0, fy, 36, 36)
     elif cfg["front"] == "cannon":
-        paste_at("wpn_cannon", 0, -58 if is_iron else -60, 44, 44)
+        paste_at("wpn_cannon", 0, fy - 3, 44, 44)
+    elif cfg["front"] == "gatling":
+        paste_at("wpn_gatling", 0, fy - 4, 44, 46)
+    elif cfg["front"] == "tesla":
+        paste_at("wpn_tesla", 0, fy - 3, 42, 44)
 
     # Layer 5: Central Hull
-    if is_iron:
-        paste_at("hull_ironclad", 0, 0, 112, 112)
-    else:
-        paste_at("hull_crimson", 0, 0, 112, 112)
+    hsz = sk["hullSize"]
+    paste_at("hull_" + cfg["hull"], 0, 0, hsz, hsz)
 
-    # Layer 6: Cabin mounted onto exact brass cockpit ring!
-    cab_y = -6 if is_iron else -8
-    cab_sz = 50 if cfg["cabin"] == "ace" else 52
-    paste_at("cabin_" + cfg["cabin"], 0, cab_y, cab_sz, cab_sz)
+    # Layer 6: Cabin
+    csz = sk["cabSize"] + (2 if cfg["cabin"] == "dome" else 0)
+    paste_at("cabin_" + cfg["cabin"], 0, sk["cabY"], csz, csz)
 
-    # Layer 7: Rear Turret preview
+    # Layer 7: Rear module
     if cfg["rear"] == "turret":
-        paste_at("wpn_turret", 0, 28, 38, 38)
+        paste_at("wpn_turret", 0, sk["rearY"], 40, 40)
+    elif cfg["rear"] == "shield":
+        paste_at("wpn_shield_gen", 0, sk["rearY"] + 2, 38, 38)
 
-    # Draw subtle spinning rotor disc overlays for preview
+    # Visual overlays for preview
+    d = ImageDraw.Draw(canvas, "RGBA")
     if cfg["lift"] == "rotors":
-        d = ImageDraw.Draw(canvas, "RGBA")
-        for rx in (-68, 68):
-            ry = -4
-            d.ellipse((cx + rx - 30, cy + ry - 30, cx + rx + 30, cy + ry + 30),
-                      fill=(245, 224, 152, 65), outline=(255, 240, 190, 160), width=2)
+        for rx in (-64, 64):
+            ry = wy + 2
+            d.ellipse((cx + rx - 32, cy + ry - 32, cx + rx + 32, cy + ry + 32),
+                      fill=(245, 224, 152, 55), outline=(255, 240, 190, 150), width=2)
     if cfg["prop"] == "propeller":
-        d = ImageDraw.Draw(canvas, "RGBA")
-        py = -56
-        d.ellipse((cx - 28, cy + py - 4, cx + 28, cy + py + 4), fill=(255, 232, 152, 130))
+        py = sk["propY"]
+        d.ellipse((cx - 28, cy + py - 4, cx + 28, cy + py + 4), fill=(255, 232, 152, 125))
+    if cfg["rear"] == "shield":
+        d.ellipse((cx - 72, cy - 72, cx + 72, cy + 72),
+                  outline=(92, 232, 255, 165), width=2)
 
     return canvas
 
@@ -235,51 +341,102 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     mods = {}
 
-    # 1. Bodies & Cabins
-    b_cells = split_2x2(BODIES_SRC)
-    mods["hull_crimson"] = fit_box(remove_chroma_green(b_cells[0]), 128, 128, pad_ratio=0.04)
-    mods["hull_ironclad"] = fit_box(remove_chroma_green(b_cells[1]), 128, 128, pad_ratio=0.04)
-    mods["cabin_ace"] = fit_box(remove_chroma_green(b_cells[2]), 64, 64, pad_ratio=0.04)
-    mods["cabin_dome"] = fit_box(remove_chroma_green(b_cells[3]), 64, 64, pad_ratio=0.04)
+    # v1 sheets
+    b1 = split_2x2(BODIES_SRC)
+    mods["hull_crimson"] = fit_box(remove_chroma_green(b1[0]), 128, 128, pad_ratio=0.04)
+    mods["hull_ironclad"] = fit_box(remove_chroma_green(b1[1]), 128, 128, pad_ratio=0.04)
+    mods["cabin_ace"] = fit_box(remove_chroma_green(b1[2]), 64, 64, pad_ratio=0.04)
+    mods["cabin_dome"] = fit_box(remove_chroma_green(b1[3]), 64, 64, pad_ratio=0.04)
 
-    # 2. Flight modules
-    f_cells = split_2x2(FLIGHT_SRC)
-    mods["lift_biplane"] = fit_box(remove_chroma_green(f_cells[0]), 192, 128, pad_ratio=0.03)
-    mods["lift_delta"] = fit_box(remove_chroma_green(f_cells[1]), 192, 128, pad_ratio=0.03)
-    mods["lift_rotors"] = fit_box(remove_chroma_green(f_cells[2]), 192, 128, pad_ratio=0.03)
-    mods["prop_rockets"] = fit_box(remove_chroma_green(f_cells[3]), 128, 128, pad_ratio=0.04)
+    f1 = split_2x2(FLIGHT_SRC)
+    mods["lift_delta"] = fit_box(remove_chroma_green(f1[1]), 192, 128, pad_ratio=0.03)
+    mods["lift_rotors"] = fit_box(remove_chroma_green(f1[2]), 192, 128, pad_ratio=0.03)
+    mods["prop_rockets"] = fit_box(remove_chroma_green(f1[3]), 128, 128, pad_ratio=0.04)
 
-    # 3. Weapons
-    w_cells = split_2x2(WEAPONS_SRC)
-    mods["wpn_mg"] = fit_box(remove_chroma_green(w_cells[0]), 64, 64, pad_ratio=0.05)
-    mods["wpn_cannon"] = fit_box(remove_chroma_green(w_cells[1]), 64, 64, pad_ratio=0.04)
-    mods["wpn_side_pod"] = fit_box(remove_chroma_green(w_cells[2]), 64, 64, pad_ratio=0.05)
-    mods["wpn_turret"] = fit_turret_pivot(remove_chroma_green(w_cells[3]), size=64, pivot_y=0.66)
+    w1 = split_2x2(WEAPONS_SRC)
+    mods["wpn_mg"] = fit_box(remove_chroma_green(w1[0]), 64, 64, pad_ratio=0.05)
+    mods["wpn_cannon"] = fit_box(remove_chroma_green(w1[1]), 64, 64, pad_ratio=0.04)
+    mods["wpn_side_pod"] = fit_box(remove_chroma_green(w1[2]), 64, 64, pad_ratio=0.05)
+    mods["wpn_turret"] = fit_turret_pivot(remove_chroma_green(w1[3]), size=64, pivot_y=0.66)
 
-    for key, im in mods.items():
+    # v2 sheets (1 fixed lift_biplane + 11 new modules)
+    b2 = split_2x2(BODIES_V2_SRC)
+    mods["hull_stealth"] = fit_box(remove_chroma_green(b2[0]), 128, 128, pad_ratio=0.04)
+    mods["hull_royal"] = fit_box(remove_chroma_green(b2[1]), 128, 128, pad_ratio=0.04)
+    mods["cabin_tesla"] = fit_box(remove_chroma_green(b2[2]), 64, 64, pad_ratio=0.04)
+    mods["cabin_gunner"] = fit_box(remove_chroma_green(b2[3]), 64, 64, pad_ratio=0.04)
+
+    f2 = split_2x2(FLIGHT_V2_SRC)
+    mods["lift_biplane"] = fit_box(remove_chroma_green(f2[0]), 192, 128, pad_ratio=0.03)
+    mods["lift_swept"] = fit_box(remove_chroma_green(f2[1]), 192, 128, pad_ratio=0.03)
+    mods["prop_turbine"] = fit_box(remove_chroma_green(f2[2]), 128, 128, pad_ratio=0.04)
+    mods["prop_pulse"] = fit_box(remove_chroma_green(f2[3]), 128, 128, pad_ratio=0.04)
+
+    w2 = split_2x2(WEAPONS_V2_SRC)
+    mods["wpn_gatling"] = fit_box(remove_chroma_green(w2[0]), 64, 64, pad_ratio=0.04)
+    mods["wpn_tesla"] = fit_box(remove_chroma_green(w2[1]), 64, 64, pad_ratio=0.04)
+    mods["wpn_flamer"] = fit_box(remove_chroma_green(w2[2]), 64, 64, pad_ratio=0.04)
+    mods["wpn_shield_gen"] = fit_box(remove_chroma_green(w2[3]), 64, 64, pad_ratio=0.04)
+
+    for key, im in sorted(mods.items()):
         p = os.path.join(OUT_DIR, f"{key}.png")
         im.save(p, optimize=True)
-        print(f"Saved {p} ({os.path.getsize(p)} bytes)")
+        print(f"Saved {key:18s} ({os.path.getsize(p):5d} bytes)")
 
-    # Build 6-combination visual preview sheet!
-    combos = [
-        {"hull": "crimson",  "cabin": "ace",  "lift": "biplane", "prop": "propeller", "front": "mg",     "side": "none",      "rear": "none"},
-        {"hull": "ironclad", "cabin": "dome", "lift": "rotors",  "prop": "propeller", "front": "cannon", "side": "wing_guns", "rear": "turret"},
-        {"hull": "crimson",  "cabin": "ace",  "lift": "delta",   "prop": "rockets",   "front": "mg",     "side": "missiles",  "rear": "turret"},
-        {"hull": "ironclad", "cabin": "ace",  "lift": "biplane", "prop": "rockets",   "front": "cannon", "side": "missiles",  "rear": "none"},
-        {"hull": "crimson",  "cabin": "dome", "lift": "rotors",  "prop": "rockets",   "front": "mg",     "side": "missiles",  "rear": "turret"},
-        {"hull": "ironclad", "cabin": "dome", "lift": "delta",   "prop": "propeller", "front": "cannon", "side": "wing_guns", "rear": "none"},
+    print("\n--- HULL MEASUREMENTS ---")
+    for hname in ("crimson", "ironclad", "stealth", "royal"):
+        measure_hull(mods["hull_" + hname], hname)
+
+    # Measure pulse nozzle centers
+    pp = mods["prop_pulse"]
+    pw, ph = pp.size
+    ppx = pp.load()
+    cyan_left = [x for x in range(pw // 2) for y in range(int(ph * 0.72), ph) if is_cyan_glow(ppx[x, y][0], ppx[x, y][1], ppx[x, y][2])]
+    if cyan_left:
+        cx_l = sum(cyan_left) / len(cyan_left)
+        print(f"prop_pulse left nozzle X in 128px={cx_l:.1f} -> baked half-offset={(64 - cx_l) * (86 / 128):.1f}px")
+
+    # 1. Build 4x4 Hull x Lift alignment grid
+    hulls = ["crimson", "ironclad", "stealth", "royal"]
+    lifts = ["biplane", "delta", "swept", "rotors"]
+    cabins = ["ace", "dome", "tesla", "gunner"]
+    props = ["propeller", "rockets", "turbine", "pulse"]
+    fronts = ["mg", "cannon", "gatling", "tesla"]
+    sides = ["none", "wing_guns", "missiles", "flamer"]
+    rears = ["none", "turret", "mines", "shield"]
+
+    grid = Image.new("RGBA", (4 * 206 + 24, 4 * 206 + 24), (20, 74, 114, 255))
+    for r, h in enumerate(hulls):
+        for c, l in enumerate(lifts):
+            idx = (r + c) % 4
+            cfg = {
+                "hull": h,
+                "lift": l,
+                "cabin": cabins[(r + c) % 4],
+                "prop": props[(r * 2 + c) % 4],
+                "front": fronts[(r + c * 2) % 4],
+                "side": sides[idx],
+                "rear": rears[(r + c + 1) % 4],
+            }
+            plane = compose_plane(mods, cfg)
+            grid.alpha_composite(plane, (12 + c * 206, 12 + r * 206))
+    grid.convert("RGB").save(GRID_PREVIEW)
+    print(f"\nSaved 4x4 alignment grid -> {GRID_PREVIEW}")
+
+    # 2. Build 5 Presets showcase strip
+    presets = [
+        {"hull": "crimson",  "cabin": "ace",    "lift": "biplane", "prop": "propeller", "front": "mg",      "side": "none",      "rear": "none"},
+        {"hull": "ironclad", "cabin": "dome",   "lift": "rotors",  "prop": "propeller", "front": "cannon",  "side": "wing_guns", "rear": "turret"},
+        {"hull": "crimson",  "cabin": "ace",    "lift": "delta",   "prop": "rockets",   "front": "mg",      "side": "missiles",  "rear": "mines"},
+        {"hull": "stealth",  "cabin": "tesla",  "lift": "swept",   "prop": "pulse",     "front": "tesla",   "side": "missiles",  "rear": "shield"},
+        {"hull": "royal",    "cabin": "gunner", "lift": "delta",   "prop": "turbine",   "front": "gatling", "side": "flamer",    "rear": "turret"},
     ]
-
-    prev = Image.new("RGBA", (3 * 210 + 40, 2 * 210 + 40), (22, 86, 128, 255))
-    for i, cfg in enumerate(combos):
-        col = i % 3
-        row = i // 3
+    strip = Image.new("RGBA", (5 * 206 + 24, 224), (16, 56, 88, 255))
+    for i, cfg in enumerate(presets):
         plane = compose_plane(mods, cfg)
-        prev.alpha_composite(plane, (20 + col * 210, 20 + row * 210))
-
-    prev.convert("RGB").save(PREVIEW)
-    print(f"Saved 6-combo preview -> {PREVIEW}")
+        strip.alpha_composite(plane, (12 + i * 206, 16))
+    strip.convert("RGB").save(PRESET_PREVIEW)
+    print(f"Saved 5-preset strip -> {PRESET_PREVIEW}")
 
 
 if __name__ == "__main__":

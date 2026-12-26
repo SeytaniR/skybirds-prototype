@@ -41,6 +41,8 @@
 
     spawnPlayerBullet(x, y, angle, speed = 720, damage = 12, opts) {
       const kind = (opts && opts.kind) || 'tracer';
+      const defaultLife = kind === 'heavy' ? 1.25 : kind === 'missile' ? 2.4 : kind === 'mine' ? 9.0 : kind === 'flame' ? 0.34 : kind === 'flamer' ? 0.48 : kind === 'arc_pulse' ? 0.36 : 1.05;
+      const defaultR = kind === 'heavy' ? 7.5 : kind === 'missile' ? 6 : kind === 'mine' ? 10 : kind === 'flame' ? 12 : kind === 'flamer' ? 9 : kind === 'arc_pulse' ? 12 : kind === 'lightning' ? 7 : 4.5;
       this.playerBullets.push({
         x, y,
         vx: Math.cos(angle) * speed,
@@ -50,11 +52,62 @@
         damage,
         kind,
         life: 0,
-        maxLife: (opts && opts.maxLife) || (kind === 'heavy' ? 1.25 : kind === 'missile' ? 2.4 : kind === 'mine' ? 9.0 : kind === 'flame' ? 0.34 : 1.05),
-        r: (opts && opts.r) || (kind === 'heavy' ? 7.5 : kind === 'missile' ? 6 : kind === 'mine' ? 10 : kind === 'flame' ? 12 : 4.5),
+        maxLife: (opts && opts.maxLife) || defaultLife,
+        r: (opts && opts.r) || defaultR,
         turnRate: (opts && opts.turnRate) || 4.2,
         aoeRadius: (opts && opts.aoeRadius) || 126
       });
+    }
+
+    spawnLightningArc(x1, y1, x2, y2, color = '#76f2ff') {
+      if (this.vfx.length > 210) return;
+      this.vfx.push({
+        kind: 'lightning_arc',
+        x1, y1, x2, y2,
+        color,
+        seed: Math.random() * 100,
+        life: 0,
+        maxLife: 0.22
+      });
+    }
+
+    _chainLightning(hx, hy, baseDmg, aircraft, bossList, kamikaze, audio) {
+      const chainDmg = Math.max(4, Math.round(baseDmg * 0.6));
+      const maxRange = 235;
+      let chains = 0;
+
+      if (kamikaze && kamikaze.drones.length > 0) {
+        for (let k = kamikaze.drones.length - 1; k >= 0 && chains < 2; k--) {
+          const dr = kamikaze.drones[k];
+          if (!dr || dr.hp <= 0) continue;
+          const d = Math.hypot(dr.x - hx, dr.y - hy);
+          if (d > 24 && d <= maxRange) {
+            this.spawnLightningArc(hx, hy, dr.x, dr.y, '#6ef0ff');
+            dr.hp -= chainDmg;
+            dr.flash = 0.85;
+            if (dr.hp <= 0) {
+              kamikaze.detonateDrone(k, aircraft, bossList, this, audio, 'RAIO!');
+            }
+            chains++;
+          }
+        }
+      }
+      for (let j = 0; j < bossList.length && chains < 2; j++) {
+        const target = bossList[j];
+        if (!target || !target.active || target.defeated || target.hp <= 0) continue;
+        const pt = target.getClosestPoint ? target.getClosestPoint(hx, hy) : { x: target.x, y: target.y };
+        if (!pt) continue;
+        const d = Math.hypot(pt.x - hx, pt.y - hy);
+        if (d > 26 && d <= maxRange) {
+          this.spawnLightningArc(hx, hy, pt.x, pt.y, '#6ef0ff');
+          if (target.checkBulletHit) {
+            target.checkBulletHit(pt.x, pt.y, 18, chainDmg, this, audio);
+          } else {
+            target.takeDamage(chainDmg, hx, hy, this, audio);
+          }
+          chains++;
+        }
+      }
     }
 
     _findNearestTarget(x, y, bossList, kamikaze) {
@@ -253,6 +306,14 @@
           b.vx *= Math.pow(0.18, dt);
           b.vy *= Math.pow(0.18, dt);
           b.r += dt * 18;
+        } else if (b.kind === 'flamer') {
+          b.vx *= Math.pow(0.28, dt);
+          b.vy *= Math.pow(0.28, dt);
+          b.r += dt * 24;
+        } else if (b.kind === 'arc_pulse') {
+          b.vx *= Math.pow(0.22, dt);
+          b.vy *= Math.pow(0.22, dt);
+          b.r += dt * 10;
         }
 
         b.x += b.vx * dt;
@@ -304,6 +365,11 @@
           } else if (b.kind === 'missile') {
             this.spawnExplosion(b.x, b.y, 0.56);
             this.addShake(2.8, 0.14);
+          } else if (b.kind === 'lightning') {
+            this.spawnSparks(b.x, b.y, 7, '#7cf4ff', 60, 190);
+            this._chainLightning(b.x, b.y, b.damage, aircraft, bossList, kamikaze, audio);
+          } else if (b.kind === 'arc_pulse') {
+            this.spawnSparks(b.x, b.y, 5, '#7cf4ff', 40, 140);
           }
           this.playerBullets.splice(i, 1);
         }
@@ -461,14 +527,43 @@
             ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
-          } else if (k === 'flame') {
+          } else if (k === 'flame' || k === 'flamer') {
             const inv = 1 - b.life / b.maxLife;
-            ctx.fillStyle = inv > 0.5
-              ? 'rgba(255, 224, 96, ' + (inv * 0.72).toFixed(3) + ')'
-              : 'rgba(255, 102, 28, ' + (inv * 0.65).toFixed(3) + ')';
+            ctx.fillStyle = inv > 0.55
+              ? 'rgba(255, 236, 128, ' + (inv * 0.80).toFixed(3) + ')'
+              : inv > 0.25
+                ? 'rgba(255, 118, 28, ' + (inv * 0.76).toFixed(3) + ')'
+                : 'rgba(196, 48, 24, ' + (inv * 0.65).toFixed(3) + ')';
             ctx.beginPath();
             ctx.arc(b.x, b.y, b.r * (0.65 + (1 - inv) * 0.55), 0, Math.PI * 2);
             ctx.fill();
+          } else if (k === 'lightning') {
+            const tx = b.x - Math.cos(b.angle) * 20;
+            const ty = b.y - Math.sin(b.angle) * 20;
+            ctx.strokeStyle = 'rgba(68, 224, 255, 0.55)';
+            ctx.lineWidth = 8.5;
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#78f4ff';
+            ctx.lineWidth = 4.2;
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (k === 'arc_pulse') {
+            const inv = 1 - b.life / b.maxLife;
+            ctx.fillStyle = 'rgba(64, 224, 255, ' + (inv * 0.68).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(232, 252, 255, ' + (inv * 0.85).toFixed(3) + ')';
+            ctx.lineWidth = 2.0;
+            ctx.stroke();
           } else {
             const tx = b.x - Math.cos(b.angle) * 14;
             const ty = b.y - Math.sin(b.angle) * 14;
@@ -554,6 +649,28 @@
           ctx.lineWidth = 2 + inv * 4;
           ctx.beginPath();
           ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (p.kind === 'lightning_arc') {
+          ctx.globalAlpha = inv;
+          ctx.strokeStyle = p.color || '#72f2ff';
+          ctx.lineWidth = 4.0 * inv + 1.0;
+          ctx.beginPath();
+          ctx.moveTo(p.x1, p.y1);
+          const segs = 5;
+          const dx = p.x2 - p.x1;
+          const dy = p.y2 - p.y1;
+          const len = Math.hypot(dx, dy) || 1;
+          const px = -dy / len;
+          const py = dx / len;
+          for (let s = 1; s < segs; s++) {
+            const u = s / segs;
+            const j = Math.sin(p.seed + s * 12.7 + p.life * 60) * 16;
+            ctx.lineTo(p.x1 + dx * u + px * j, p.y1 + dy * u + py * j);
+          }
+          ctx.lineTo(p.x2, p.y2);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6 * inv + 0.5;
           ctx.stroke();
         } else if (p.kind === 'fire') {
           ctx.globalAlpha = inv * 0.9;

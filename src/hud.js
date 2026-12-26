@@ -27,6 +27,8 @@
 
       this.playerHpNum = document.getElementById('player-hp-num');
       this.playerHpFill = document.getElementById('player-hp-fill');
+      this.playerShieldOuter = document.getElementById('player-shield-outer');
+      this.playerShieldFill = document.getElementById('player-shield-fill');
       this.poisonPill = document.getElementById('poison-pill');
 
       this.bossHud = document.getElementById('boss-hud');
@@ -367,8 +369,11 @@
       ctx.translate(w * 0.5 + bobX, h * 0.5 + bobY);
       ctx.rotate(Math.sin(time * 0.9) * 0.08);
       ctx.drawImage(this.draftBaked.canvas, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
-      const boostSim = this.draftConfig.prop === 'rockets' ? (0.45 + 0.35 * Math.sin(time * 3.2)) : 0.15;
+      const boostSim = (this.draftConfig.prop === 'rockets' || this.draftConfig.prop === 'turbine' || this.draftConfig.prop === 'pulse')
+        ? (0.45 + 0.35 * Math.sin(time * 3.2))
+        : 0.15;
       const turretSweep = Math.PI + Math.sin(time * 1.6) * 1.35;
+      const shieldPreview = this.draftConfig.rear === 'shield' ? 1.0 : 0.0;
       SB.Modular.drawAnimatedOverlays(
         ctx,
         this.draftConfig,
@@ -377,7 +382,8 @@
         drawSize / 192,
         time,
         boostSim,
-        turretSweep
+        turretSweep,
+        shieldPreview
       );
       ctx.restore();
       ctx.restore();
@@ -489,17 +495,31 @@
         this.fpsEl.style.color = fps >= 50 ? '#8fe898' : fps >= 35 ? '#ffd466' : '#ff7b66';
       }
 
-      // Player HP bar & poison status pill
+      // Player HP + Shield bar & poison status pill
       const poisoned = aircraft.poisonTimer > 0;
       const pHp = Math.ceil(aircraft.hp);
-      if (pHp !== this.lastHp || poisoned) {
+      const pShd = Math.ceil(aircraft.shield || 0);
+      const mShd = aircraft.maxShield || 0;
+      if (pHp !== this.lastHp || pShd !== this.lastShield || mShd !== this.lastMaxShield || poisoned) {
         this.lastHp = pHp;
-        if (this.playerHpNum) this.playerHpNum.textContent = pHp + '/' + aircraft.maxHp;
+        this.lastShield = pShd;
+        this.lastMaxShield = mShd;
+        if (this.playerHpNum) {
+          this.playerHpNum.textContent = mShd > 0
+            ? (pHp + '/' + aircraft.maxHp + ' +' + pShd)
+            : (pHp + '/' + aircraft.maxHp);
+        }
         if (this.playerHpFill) {
           const pct = Math.max(0, (aircraft.hp / aircraft.maxHp) * 100);
           this.playerHpFill.style.width = pct + '%';
           this.playerHpFill.classList.toggle('poisoned', poisoned);
           this.playerHpFill.classList.toggle('low', !poisoned && pct <= 35);
+        }
+        if (this.playerShieldOuter && this.playerShieldFill) {
+          this.playerShieldOuter.classList.toggle('visible', mShd > 0);
+          if (mShd > 0) {
+            this.playerShieldFill.style.width = Math.max(0, (pShd / mShd) * 100) + '%';
+          }
         }
       }
       if (this.poisonPill) {

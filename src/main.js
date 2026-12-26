@@ -171,6 +171,8 @@
         aircraft.invulnTimer = 0.7;
         aircraft.poisonTimer = 0;
         hud.lastHp = -1;
+        hud.lastShield = -1;
+        hud.lastMaxShield = -1;
         hud.dismissWelcome();
         if (combat) combat.spawnExplosion(aircraft.x, aircraft.y, 0.55);
       },

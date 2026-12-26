@@ -35,16 +35,27 @@ const sprites = {
   kamikaze_drone: 'assets/sprites/kamikaze_drone.png',
   mod_hull_crimson: 'assets/sprites/mod/hull_crimson.png',
   mod_hull_ironclad: 'assets/sprites/mod/hull_ironclad.png',
+  mod_hull_stealth: 'assets/sprites/mod/hull_stealth.png',
+  mod_hull_royal: 'assets/sprites/mod/hull_royal.png',
   mod_cabin_ace: 'assets/sprites/mod/cabin_ace.png',
   mod_cabin_dome: 'assets/sprites/mod/cabin_dome.png',
+  mod_cabin_tesla: 'assets/sprites/mod/cabin_tesla.png',
+  mod_cabin_gunner: 'assets/sprites/mod/cabin_gunner.png',
   mod_lift_biplane: 'assets/sprites/mod/lift_biplane.png',
   mod_lift_delta: 'assets/sprites/mod/lift_delta.png',
+  mod_lift_swept: 'assets/sprites/mod/lift_swept.png',
   mod_lift_rotors: 'assets/sprites/mod/lift_rotors.png',
   mod_prop_rockets: 'assets/sprites/mod/prop_rockets.png',
+  mod_prop_turbine: 'assets/sprites/mod/prop_turbine.png',
+  mod_prop_pulse: 'assets/sprites/mod/prop_pulse.png',
   mod_wpn_mg: 'assets/sprites/mod/wpn_mg.png',
   mod_wpn_cannon: 'assets/sprites/mod/wpn_cannon.png',
+  mod_wpn_gatling: 'assets/sprites/mod/wpn_gatling.png',
+  mod_wpn_tesla: 'assets/sprites/mod/wpn_tesla.png',
   mod_wpn_side_pod: 'assets/sprites/mod/wpn_side_pod.png',
-  mod_wpn_turret: 'assets/sprites/mod/wpn_turret.png'
+  mod_wpn_flamer: 'assets/sprites/mod/wpn_flamer.png',
+  mod_wpn_turret: 'assets/sprites/mod/wpn_turret.png',
+  mod_wpn_shield_gen: 'assets/sprites/mod/wpn_shield_gen.png'
 };
 
 let html = fs.readFileSync(indexPath, 'utf8');

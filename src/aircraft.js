@@ -54,12 +54,21 @@
       this.fireCooldown = 0;
       this.fireInterval = 0.14;
       this.sideCooldown = 0.6;
+      this.flamerCooldown = 0;
       this.rearCooldown = 0;
       this.mineCooldown = 0.8;
       this.flameTimer = 0;
       this.turretAngle = this.angle + Math.PI;
       this.turretLocalAngle = Math.PI;
       this.autoFire = true;
+
+      this.dmgMult = 1.0;
+      this.projSpeedMult = 1.0;
+      this.maxShield = 0;
+      this.shield = 0;
+      this.shieldRegenDelay = 0;
+      this.shockOnHit = false;
+      this._pendingShock = false;
 
       // Pre-baked modular aircraft cache
       this.buildConfig = null;
@@ -101,6 +110,14 @@
 
       this.maxHp = stats.maxHp;
       this.hp = refillHp ? this.maxHp : clamp(Math.round(prevRatio * this.maxHp), 1, this.maxHp);
+      this.maxShield = stats.maxShield || 0;
+      this.shield = refillHp ? this.maxShield : Math.min(this.shield, this.maxShield);
+      this.shieldRegenDelay = 0;
+      this.hitboxRadius = stats.hitboxRadius || 10.5;
+      this.dmgMult = stats.dmgMult || 1.0;
+      this.projSpeedMult = stats.projSpeedMult || 1.0;
+      this.shockOnHit = !!stats.shockOnHit;
+
       this.cruiseSpeed = stats.cruiseSpeed;
       this.boostSpeed = stats.boostSpeed;
       this.minSpeed = stats.minSpeed;
@@ -111,9 +128,14 @@
       this.poisonResist = stats.poisonResist;
       this.kbResist = stats.kbResist;
 
-      this.fireInterval = (stats.cfg.front === 'cannon' ? 0.42 : 0.14) / this.fireRateMult;
+      const baseFireInt = stats.cfg.front === 'cannon' ? 0.42
+        : stats.cfg.front === 'gatling' ? 0.075
+          : stats.cfg.front === 'tesla' ? 0.36
+            : 0.14;
+      this.fireInterval = baseFireInt / this.fireRateMult;
       this.fireCooldown = Math.min(this.fireCooldown, this.fireInterval);
       this.sideCooldown = 0.25;
+      this.flamerCooldown = 0;
       this.rearCooldown = 0.15;
       this.mineCooldown = 0.65;
 
@@ -131,8 +153,7 @@
 
     _hasModularHull() {
       if (!this.buildConfig || !this.sprites) return false;
-      const key = this.buildConfig.hull === 'ironclad' ? 'mod_hull_ironclad' : 'mod_hull_crimson';
-      return this.sprites.isReady(key);
+      return this.sprites.isReady('mod_hull_' + this.buildConfig.hull);
     }
 
     reset(x = 0, y = 0) {
@@ -141,6 +162,9 @@
       this.angle = -Math.PI * 0.25;
       this.bank = 0;
       this.hp = this.maxHp;
+      this.shield = this.maxShield;
+      this.shieldRegenDelay = 0;
+      this._pendingShock = false;
       this.invulnTimer = 0;
       this.flashAlpha = 0;
       this.kbVx = 0;
@@ -154,6 +178,7 @@
       this.boostHeat = 0;
       this.fireCooldown = 0;
       this.sideCooldown = 0.3;
+      this.flamerCooldown = 0;
       this.rearCooldown = 0.15;
       this.mineCooldown = 0.7;
       this.flameTimer = 0;
@@ -187,15 +212,34 @@
       if (label === 'RADIAÇÃO!' && this.poisonResist > 0) {
         finalAmt = Math.max(1, Math.round(amount * (1 - this.poisonResist * 0.5)));
       }
-      this.hp = Math.max(0, this.hp - finalAmt);
+      this.shieldRegenDelay = 4.5;
+      if (this.shockOnHit) this._pendingShock = true;
+
+      if (this.shield > 0) {
+        const absorbed = Math.min(this.shield, finalAmt);
+        this.shield = Math.max(0, this.shield - absorbed);
+        finalAmt -= absorbed;
+        if (combat) {
+          combat.spawnSparks(this.x, this.y, 9, '#76f2ff', 80, 220);
+          combat.spawnFloatText(this.x, this.y - 26, 'ESCUDO!', '#8af4ff', 1.0);
+        }
+        if (audio && audio.playShieldHit) audio.playShieldHit();
+      }
+
+      if (finalAmt > 0) {
+        this.hp = Math.max(0, this.hp - finalAmt);
+        if (combat) {
+          combat.spawnSparks(this.x, this.y, 10, '#ff8e4a', 70, 210);
+          combat.spawnFloatText(this.x, this.y - 24, label || ('-' + finalAmt), '#ff7866', 1.05);
+          combat.addShake(7.5, 0.25);
+        }
+        if (audio) audio.playPlayerHit();
+      } else if (combat) {
+        combat.addShake(3.2, 0.14);
+      }
+
       this.invulnTimer = 0.65;
       this.flashAlpha = 0.85;
-      if (combat) {
-        combat.spawnSparks(this.x, this.y, 10, '#ff8e4a', 70, 210);
-        combat.spawnFloatText(this.x, this.y - 24, label || ('-' + finalAmt), '#ff7866', 1.05);
-        combat.addShake(7.5, 0.25);
-      }
-      if (audio) audio.playPlayerHit();
       if (this.hp <= 0 && combat) {
         combat.spawnExplosion(this.x, this.y, 1.25);
         if (audio) audio.playExplosion(1.1);
@@ -316,6 +360,47 @@
       const sScale = (this.drawSize * this.altitude) / 192;
       const sockets = (this.baked && this.baked.sockets) || { propY: -52, rotorY: -4, rotorX: 64.3, turretY: 24, rocketY: 56, rocketX: 20, sideX: 38, sideY: -6, cabY: -11 };
 
+      const dmgMult = this.dmgMult || 1.0;
+      const spdMult = this.projSpeedMult || 1.0;
+
+      // Shield recharge timer (after 4.5s without taking damage)
+      if (this.maxShield > 0 && this.hp > 0) {
+        if (this.shieldRegenDelay > 0) {
+          this.shieldRegenDelay = Math.max(0, this.shieldRegenDelay - dt);
+        } else if (this.shield < this.maxShield) {
+          this.shield = Math.min(this.maxShield, this.shield + dt * 10);
+        }
+      }
+
+      // Tesla cabin counter-shockwave when hit!
+      if (this._pendingShock && combat && this.hp > 0) {
+        this._pendingShock = false;
+        combat.vfx.push({ kind: 'ring', x: this.x, y: this.y, r0: 14, r1: 155, color: '#78f2ff', life: 0, maxLife: 0.36 });
+        if (audio && audio.playTeslaZap) audio.playTeslaZap();
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          if (!b || !b.active || b.defeated) continue;
+          if (b.drones && b.drones.length > 0) {
+            for (let k = b.drones.length - 1; k >= 0; k--) {
+              const dr = b.drones[k];
+              if (dr && dr.hp > 0 && Math.hypot(dr.x - this.x, dr.y - this.y) <= 155) {
+                combat.spawnLightningArc(this.x, this.y, dr.x, dr.y, '#80f4ff');
+                dr.hp -= 25;
+                dr.flash = 0.85;
+                if (dr.hp <= 0) b.detonateDrone(k, this, list, combat, audio, 'CHOQUE!');
+              }
+            }
+          } else {
+            const pt = b.getClosestPoint ? b.getClosestPoint(this.x, this.y) : { x: b.x, y: b.y };
+            if (pt && Math.hypot(pt.x - this.x, pt.y - this.y) <= 155) {
+              combat.spawnLightningArc(this.x, this.y, pt.x, pt.y, '#80f4ff');
+              if (b.checkBulletHit) b.checkBulletHit(pt.x, pt.y, 18, 25, combat, audio);
+              else if (b.takeDamage) b.takeDamage(25, this.x, this.y, combat, audio);
+            }
+          }
+        }
+      }
+
       // Front & Wing-Gun Primary Firing
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
       const shouldFire = this.hp > 0 && combat && nearestPt && (this.autoFire || input.fire);
@@ -332,7 +417,7 @@
         for (const side of [-1, 1]) {
           const mx = this.x - cosA * sockets.sideY * sScale + perpX * (side * sockets.sideX * sScale);
           const my = this.y - sinA * sockets.sideY * sScale + perpY * (side * sockets.sideX * sScale);
-          combat.spawnPlayerBullet(mx, my, this.angle + side * 0.28, 440, 34, {
+          combat.spawnPlayerBullet(mx, my, this.angle + side * 0.28, 440 * spdMult, Math.round(34 * dmgMult), {
             kind: 'missile',
             r: 6,
             maxLife: 2.4,
@@ -341,6 +426,22 @@
         }
         if (audio && audio.playMissileLaunch) audio.playMissileLaunch();
         this.sideCooldown = 1.65 / (this.fireRateMult || 1);
+      }
+
+      // Side Short-Range Continuous Flamethrowers
+      this.flamerCooldown = Math.max(0, this.flamerCooldown - dt);
+      if (this.hp > 0 && combat && cfg.side === 'flamer' && this.flamerCooldown <= 0 && (input.fire || (this.autoFire && nearestPt && nearestDist < 360))) {
+        for (const side of [-1, 1]) {
+          const fx = this.x - cosA * sockets.sideY * sScale + perpX * (side * sockets.sideX * sScale);
+          const fy = this.y - sinA * sockets.sideY * sScale + perpY * (side * sockets.sideX * sScale);
+          combat.spawnPlayerBullet(fx, fy, this.angle + (Math.random() - 0.5) * 0.22, 340, Math.round(10 * dmgMult), {
+            kind: 'flamer',
+            r: 9,
+            maxLife: 0.48
+          });
+        }
+        if (audio && audio.playFlamerPuff) audio.playFlamerPuff();
+        this.flamerCooldown = 0.085 / (this.fireRateMult || 1);
       }
 
       // Rear Auto-360° Defense Turret
@@ -355,7 +456,7 @@
             const ty = this.y - sinA * sockets.turretY * sScale;
             const mx = tx + Math.cos(this.turretAngle) * 14;
             const my = ty + Math.sin(this.turretAngle) * 14;
-            combat.spawnPlayerBullet(mx, my, this.turretAngle, 720, 11, { kind: 'tracer', r: 4 });
+            combat.spawnPlayerBullet(mx, my, this.turretAngle, 720 * spdMult, Math.round(11 * dmgMult), { kind: 'tracer', r: 4 });
             if (audio && audio.playTurretPop) audio.playTurretPop();
             this.rearCooldown = 0.28;
           }
@@ -372,7 +473,7 @@
       if (this.hp > 0 && combat && cfg.rear === 'mines' && nearestPt && this.mineCooldown <= 0) {
         const tx = this.x - cosA * 32;
         const ty = this.y - sinA * 32;
-        combat.spawnPlayerBullet(tx, ty, this.angle + Math.PI, 85, 75, {
+        combat.spawnPlayerBullet(tx, ty, this.angle + Math.PI, 85, Math.round(75 * dmgMult), {
           kind: 'mine',
           r: 10,
           maxLife: 9.0,
@@ -382,19 +483,32 @@
         this.mineCooldown = 2.2;
       }
 
-      // Twin Rocket Boosters scorch flame trail!
+      // Twin Rocket Boosters scorch flame trail OR Pulse-Arc electric trail!
       this.flameTimer = Math.max(0, this.flameTimer - dt);
-      if (this.hp > 0 && combat && cfg.prop === 'rockets' && this.boosting && this.flameTimer <= 0) {
-        for (const side of [-1, 1]) {
-          const rx = this.x - cosA * sockets.rocketY * sScale + perpX * (side * sockets.rocketX * sScale);
-          const ry = this.y - sinA * sockets.rocketY * sScale + perpY * (side * sockets.rocketX * sScale);
-          combat.spawnPlayerBullet(rx, ry, this.angle + Math.PI + (Math.random() - 0.5) * 0.25, 110, 8, {
-            kind: 'flame',
-            r: 11,
-            maxLife: 0.34
-          });
+      if (this.hp > 0 && combat && this.boosting && this.flameTimer <= 0) {
+        if (cfg.prop === 'rockets') {
+          for (const side of [-1, 1]) {
+            const rx = this.x - cosA * sockets.rocketY * sScale + perpX * (side * sockets.rocketX * sScale);
+            const ry = this.y - sinA * sockets.rocketY * sScale + perpY * (side * sockets.rocketX * sScale);
+            combat.spawnPlayerBullet(rx, ry, this.angle + Math.PI + (Math.random() - 0.5) * 0.25, 110, Math.round(8 * dmgMult), {
+              kind: 'flame',
+              r: 11,
+              maxLife: 0.34
+            });
+          }
+          this.flameTimer = 0.06;
+        } else if (cfg.prop === 'pulse') {
+          for (const side of [-1, 1]) {
+            const px = this.x - cosA * (sockets.pulseY || 54) * sScale + perpX * (side * (sockets.pulseX || 22.7) * sScale);
+            const py = this.y - sinA * (sockets.pulseY || 54) * sScale + perpY * (side * (sockets.pulseX || 22.7) * sScale);
+            combat.spawnPlayerBullet(px, py, this.angle + Math.PI + (Math.random() - 0.5) * 0.2, 95, Math.round(10 * dmgMult), {
+              kind: 'arc_pulse',
+              r: 12,
+              maxLife: 0.36
+            });
+          }
+          this.flameTimer = 0.07;
         }
-        this.flameTimer = 0.06;
       }
 
       // Gentle altitude float
@@ -491,16 +605,30 @@
         }
       }
 
+      const dmgMult = this.dmgMult || 1.0;
+      const spdMult = this.projSpeedMult || 1.0;
+
       if (cfg.front === 'cannon') {
         const mx = this.x + cosA * 34;
         const my = this.y + sinA * 34;
-        combat.spawnPlayerBullet(mx, my, aimAngle, 610, 46, { kind: 'heavy', r: 7.5, maxLife: 1.25 });
+        combat.spawnPlayerBullet(mx, my, aimAngle, 610 * spdMult, Math.round(46 * dmgMult), { kind: 'heavy', r: 7.5, maxLife: 1.25 });
         if (audio && audio.playHeavyCannon) audio.playHeavyCannon();
+      } else if (cfg.front === 'gatling') {
+        const spread = (Math.random() - 0.5) * 0.14;
+        const mx = this.x + cosA * 36;
+        const my = this.y + sinA * 36;
+        combat.spawnPlayerBullet(mx, my, aimAngle + spread, 780 * spdMult, Math.round(8 * dmgMult), { kind: 'tracer', r: 4.0 });
+        if (audio && audio.playGatlingTick) audio.playGatlingTick();
+      } else if (cfg.front === 'tesla') {
+        const mx = this.x + cosA * 34;
+        const my = this.y + sinA * 34;
+        combat.spawnPlayerBullet(mx, my, aimAngle, 670 * spdMult, Math.round(26 * dmgMult), { kind: 'lightning', r: 7.0, maxLife: 1.05 });
+        if (audio && audio.playTeslaZap) audio.playTeslaZap();
       } else {
         for (const side of [-10, 10]) {
           const mx = this.x + cosA * 22 + perpX * side;
           const my = this.y + sinA * 22 + perpY * side;
-          combat.spawnPlayerBullet(mx, my, aimAngle, 740, 12, { kind: 'tracer', r: 4.5 });
+          combat.spawnPlayerBullet(mx, my, aimAngle, 740 * spdMult, Math.round(12 * dmgMult), { kind: 'tracer', r: 4.5 });
         }
         if (audio) audio.playPlayerShoot();
       }
@@ -510,7 +638,7 @@
         for (const side of [-1, 1]) {
           const wx = this.x - cosA * sockets.sideY * sScale + perpX * (side * sockets.sideX * sScale);
           const wy = this.y - sinA * sockets.sideY * sScale + perpY * (side * sockets.sideX * sScale);
-          combat.spawnPlayerBullet(wx, wy, aimAngle + side * 0.14, 720, 10, { kind: 'tracer', r: 4.0 });
+          combat.spawnPlayerBullet(wx, wy, aimAngle + side * 0.14, 720 * spdMult, Math.round(10 * dmgMult), { kind: 'tracer', r: 4.0 });
         }
       }
     }
@@ -635,7 +763,8 @@
             ctx.restore();
           }
 
-          // Live animated overlays (propeller, spinning twin rotors, rocket flames, 360° turret!)
+          // Live animated overlays (propeller, spinning twin rotors, rocket/turbine/pulse flames, 360° turret, shield bubble!)
+          const shieldRatio = this.maxShield > 0 ? this.shield / this.maxShield : 0;
           SB.Modular.drawAnimatedOverlays(
             ctx,
             cfg,
@@ -644,7 +773,8 @@
             drawW / 192,
             this.time,
             this.boostHeat,
-            this.turretLocalAngle
+            this.turretLocalAngle,
+            shieldRatio
           );
 
           ctx.restore();
