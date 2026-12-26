@@ -251,6 +251,20 @@
       this._noiseBurst('lowpass', 950, 90, dur + 0.12, 0.32 * Math.min(1.3, scale));
     }
 
+    playThunder() {
+      this._noiseBurst('lowpass', 460, 75, 1.35, 0.34);
+      this._tone('sawtooth', 72, 26, 0.95, 0.14);
+    }
+
+    playGeigerTick() {
+      this._tone('square', 2200 + Math.random() * 900, 900, 0.014, 0.032);
+    }
+
+    playRadImpact() {
+      this._noiseBurst('bandpass', 1800, 320, 0.34, 0.28);
+      this._tone('sawtooth', 320, 90, 0.26, 0.2);
+    }
+
     playBiomeChime(notes) {
       if (!this._canPlay() || !notes) return;
       try {

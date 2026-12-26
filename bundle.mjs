@@ -14,6 +14,7 @@ const modules = [
   'src/combat.js',
   'src/aircraft.js',
   'src/crabBoss.js',
+  'src/weather.js',
   'src/atmosphere.js',
   'src/audio.js',
   'src/controls.js',
@@ -25,7 +26,8 @@ const sprites = {
   player_albatroz: 'assets/sprites/player_albatroz.png',
   crab_hull: 'assets/sprites/crab_hull.png',
   crab_turret: 'assets/sprites/crab_turret.png',
-  crab_hook: 'assets/sprites/crab_hook.png'
+  crab_hook: 'assets/sprites/crab_hook.png',
+  rad_hazards: 'assets/sprites/rad_hazards.png'
 };
 
 let html = fs.readFileSync(indexPath, 'utf8');

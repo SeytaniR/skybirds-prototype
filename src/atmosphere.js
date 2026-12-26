@@ -70,11 +70,13 @@
      * Draw sunlit cumulus clouds gliding above the aircraft (1.32x parallax).
      * Automatically fades softly near screen center so the plane always stays crisp.
      */
-    drawParallaxClouds(ctx, camX, camY, viewW, viewH, zoom, time) {
+    drawParallaxClouds(ctx, camX, camY, viewW, viewH, zoom, time, stormIntensity) {
+      const storm = stormIntensity || 0;
       const parallax = 1.32;
       const cell = 540;
-      const windX = time * 18;
-      const windY = time * 7;
+      const speedMul = 1 + storm * 2.4;
+      const windX = time * 18 * speedMul;
+      const windY = time * 7 * speedMul;
 
       const pCamX = camX * parallax;
       const pCamY = camY * parallax;
@@ -86,11 +88,15 @@
       const y0 = Math.floor((pCamY - windY - halfH / zoom) / cell);
       const y1 = Math.floor((pCamY - windY + halfH / zoom) / cell);
 
+      const underCol = storm > 0.3 ? 'rgba(20, 42, 30, 0.72)' : 'rgba(136, 152, 186, 0.65)';
+      const topCol = storm > 0.3 ? 'rgba(64, 98, 72, 0.88)' : 'rgba(255, 249, 234, 0.92)';
+      const rimCol = storm > 0.3 ? 'rgba(128, 216, 118, 0.42)' : 'rgba(255, 253, 246, 0.65)';
+
       ctx.save();
       for (let cy = y0; cy <= y1; cy++) {
         for (let cx = x0; cx <= x1; cx++) {
           const r = cellRand(cx, cy, this.seed + 19);
-          if (r > 0.52) continue;
+          if (r > (0.52 + storm * 0.16)) continue;
           const ox = (r * 1.9 % 1) * cell;
           const oy = cellRand(cx, cy, this.seed + 53) * cell;
           const size = 68 + cellRand(cx, cy, this.seed + 89) * 68;
@@ -98,21 +104,17 @@
           const worldPX = cx * cell + ox + windX;
           const worldPY = cy * cell + oy + windY;
 
-          // Screen position relative to viewport center
           const sx = (worldPX - pCamX) * zoom + viewW * 0.5;
           const sy = (worldPY - pCamY) * zoom + viewH * 0.5;
 
           const distCenter = Math.hypot(sx - viewW * 0.5, sy - viewH * 0.5);
-          const clearFade = clamp((distCenter - 70) / 180, 0.16, 1.0);
-          const alpha = clearFade * 0.72;
+          const clearFade = clamp((distCenter - 70) / 180, 0.14, 1.0);
+          const alpha = clearFade * (0.68 + storm * 0.1);
 
           ctx.globalAlpha = alpha;
-          // Cool blue-violet underside
-          this._drawCloudShape(ctx, sx + 5 * zoom, sy + 7 * zoom, size * zoom, 'rgba(136, 152, 186, 0.65)', r * 10);
-          // Warm cream sunlit cumulus puffs
-          this._drawCloudShape(ctx, sx, sy, size * zoom, 'rgba(255, 249, 234, 0.92)', r * 10);
-          // Crisp golden rim highlight on NW crown
-          this._drawCloudShape(ctx, sx - 6 * zoom, sy - 6 * zoom, size * 0.64 * zoom, 'rgba(255, 253, 246, 0.65)', r * 10);
+          this._drawCloudShape(ctx, sx + 5 * zoom, sy + 7 * zoom, size * zoom, underCol, r * 10);
+          this._drawCloudShape(ctx, sx, sy, size * zoom, topCol, r * 10);
+          this._drawCloudShape(ctx, sx - 6 * zoom, sy - 6 * zoom, size * 0.64 * zoom, rimCol, r * 10);
         }
       }
       ctx.restore();

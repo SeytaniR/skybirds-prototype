@@ -45,6 +45,8 @@
       this.fireBtn = document.getElementById('btn-fire');
 
       this.btnCombat = document.getElementById('btn-combat');
+      this.btnWeather = document.getElementById('btn-weather');
+      this.weatherPill = document.getElementById('weather-pill');
       this.btnAudio = document.getElementById('btn-audio');
       this.btnSteer = document.getElementById('btn-steer');
       this.btnZoom = document.getElementById('btn-zoom');
@@ -63,6 +65,7 @@
       this.lastHp = -1;
       this.lastBossHp = -1;
       this.lastBossState = '';
+      this.lastWeatherText = '';
 
       this._bindButtons();
     }
@@ -73,6 +76,14 @@
           if (this.callbacks.onToggleCombat) {
             const on = this.callbacks.onToggleCombat();
             this.setCombatLabel(on);
+          }
+        });
+      }
+      if (this.btnWeather) {
+        this.btnWeather.addEventListener('click', () => {
+          if (this.callbacks.onCycleWeather) {
+            const info = this.callbacks.onCycleWeather();
+            this.setWeatherButton(info.label, info.isRad);
           }
         });
       }
@@ -154,6 +165,12 @@
       this.btnCombat.classList.toggle('combat-on', on);
     }
 
+    setWeatherButton(label, isRad) {
+      if (!this.btnWeather) return;
+      this.btnWeather.textContent = label;
+      this.btnWeather.classList.toggle('rad-on', !!isRad);
+    }
+
     setAudioLabel(on) {
       if (!this.btnAudio) return;
       this.btnAudio.textContent = on ? 'Som: ON' : 'Som: OFF';
@@ -201,7 +218,7 @@
       this.resultTitle.classList.toggle('defeat', !victory);
       this.resultSub.textContent = victory
         ? 'O Caranguejo de Ferro foi destruído nos céus do arquipélago!'
-        : 'O Albatroz Mk.I foi abatido. Tente desviar do gancho e da mira laser!';
+        : 'O Albatroz Mk.I foi abatido. Tente desviar do gancho, da mira laser e dos objetos radioativos!';
       this.resultModal.classList.add('visible');
     }
 
@@ -209,7 +226,13 @@
       if (this.resultModal) this.resultModal.classList.remove('visible');
     }
 
-    update(dt, aircraft, boss, biome, fps) {
+    update(dt, aircraft, boss, biome, fps, weatherBadge) {
+      if (weatherBadge && this.weatherPill && weatherBadge.text !== this.lastWeatherText) {
+        this.lastWeatherText = weatherBadge.text;
+        this.weatherPill.textContent = weatherBadge.text;
+        this.weatherPill.classList.toggle('rad', !!weatherBadge.isRad);
+      }
+
       if (biome && biome.id !== this.currentBiomeId) {
         const isFirst = this.currentBiomeId === null;
         this.currentBiomeId = biome.id;

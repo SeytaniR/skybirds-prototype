@@ -5,7 +5,8 @@
     player_albatroz: 'assets/sprites/player_albatroz.png',
     crab_hull: 'assets/sprites/crab_hull.png',
     crab_turret: 'assets/sprites/crab_turret.png',
-    crab_hook: 'assets/sprites/crab_hook.png'
+    crab_hook: 'assets/sprites/crab_hook.png',
+    rad_hazards: 'assets/sprites/rad_hazards.png'
   };
 
   class SpriteBank {

@@ -270,6 +270,29 @@
       border-color: #f5b962;
       color: #fff6dc;
     }
+    .hud-btn.rad-on {
+      background: rgba(34, 118, 42, 0.78);
+      border-color: #9eff66;
+      color: #e8ffcf;
+    }
+    #weather-pill {
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 22, 28, 0.88);
+      border: 1px solid rgba(214, 174, 96, 0.48);
+      color: #f4e4bd;
+      text-align: center;
+      white-space: nowrap;
+    }
+    #weather-pill.rad {
+      background: rgba(18, 52, 24, 0.94);
+      border-color: #8eff52;
+      color: #caff96;
+      box-shadow: 0 0 10px rgba(112, 255, 68, 0.42);
+    }
 
     /* Bottom-right Combat & Boost Controls */
     #boost-wrap {
@@ -474,6 +497,7 @@
         <div id="player-hp-outer"><div id="player-hp-fill"></div></div>
       </div>
       <div id="hud-seed">SEED 482719</div>
+      <div id="weather-pill">TARDE · CÉU LIMPO</div>
     </div>
 
     <!-- Boss HP Bar -->
@@ -495,6 +519,7 @@
     <!-- Top-right Action Bar -->
     <div id="action-bar">
       <button id="btn-combat" class="hud-btn combat-on" type="button">Chefe: ON</button>
+      <button id="btn-weather" class="hud-btn" type="button">Clima: Auto</button>
       <button id="btn-audio" class="hud-btn" type="button">Som: OFF</button>
       <button id="btn-steer" class="hud-btn" type="button">Teclado/Toque</button>
       <button id="btn-zoom" class="hud-btn" type="button">100%</button>
@@ -505,7 +530,7 @@
     <!-- Welcome Toast -->
     <div id="welcome-toast" class="brass-panel">
       <div id="welcome-title">ALBATROZ MK.I vs CARANGUEJO DE FERRO</div>
-      <div id="welcome-desc">Desvie da <b>mira laser</b>, da <b>investida</b> e do <b>gancho</b>! Toque/arraste ou <b>WASD</b> &middot; <b>Shift</b> Turbo</div>
+      <div id="welcome-desc">Desvie do chefe e da <b>Tempestade Radioativa</b>! Toque/arraste ou <b>WASD</b> &middot; <b>Shift</b> Turbo</div>
     </div>
 
     <!-- Bottom-right Fire + Boost Controls -->
@@ -541,6 +566,7 @@
   <script src="src/combat.js"></script>
   <script src="src/aircraft.js"></script>
   <script src="src/crabBoss.js"></script>
+  <script src="src/weather.js"></script>
   <script src="src/atmosphere.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/controls.js"></script>

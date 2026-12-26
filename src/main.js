@@ -7,6 +7,7 @@
   const { CombatManager } = SB.Combat;
   const { Aircraft } = SB.Aircraft;
   const { CrabBoss } = SB.CrabBoss;
+  const { WeatherSystem } = SB.Weather;
   const { Atmosphere } = SB.Atmosphere;
   const { AudioEngine } = SB.Audio;
   const { Controls } = SB.Controls;
@@ -44,6 +45,7 @@
     const combat = new CombatManager();
     const aircraft = new Aircraft(0, 0, sprites);
     const boss = new CrabBoss(sprites);
+    const weather = new WeatherSystem(sprites, isTouch);
     const atmosphere = new Atmosphere(seed);
     const audio = new AudioEngine();
 
@@ -52,6 +54,7 @@
 
     function spawnBossAhead() {
       combat.reset();
+      weather.reset();
       aircraft.hp = aircraft.maxHp;
       aircraft.invulnTimer = 0.6;
       aircraft.hooked = false;
@@ -92,6 +95,7 @@
       else {
         boss.deactivate();
         combat.reset();
+        weather.reset();
       }
     }
 
@@ -128,6 +132,18 @@
           resultShown = false;
         }
         return combatMode;
+      },
+      onCycleWeather: () => {
+        audio.unlock();
+        const mode = weather.cycleMode();
+        if (mode === 'rad_storm') {
+          weather.stormIntensity = Math.max(weather.stormIntensity, 0.65);
+          weather.hazardSpawnTimer = 0.25;
+        }
+        return {
+          label: weather.getModeButtonLabel(),
+          isRad: mode === 'rad_storm'
+        };
       },
       onToggleAudio: () => audio.toggle(),
       onToggleSteer: () => controls.toggleSteerMode(),
@@ -178,7 +194,6 @@
       }
     });
 
-    // Subtle off-screen brass directional pointer toward Crab Boss
     function drawBossOffscreenIndicator(c) {
       if (!boss.active || boss.defeated) return;
       const sx = (boss.x - camX) * currentZoom + viewW * 0.5;
@@ -218,7 +233,6 @@
       lastTime = now;
       elapsed += dt;
 
-      // Rolling FPS readout (~2x/second)
       fpsAccum += dt;
       fpsFrames++;
       if (fpsAccum >= 0.45) {
@@ -237,23 +251,24 @@
         if (combatMode && boss.active) {
           boss.update(dt, aircraft, combat, audio);
         }
+        weather.update(dt, aircraft, camX, camY, viewW, viewH, currentZoom, combat, audio);
         combat.update(dt, aircraft, boss, audio);
 
-        // Victory / Defeat detection
-        if (combatMode && !resultShown) {
+        // Victory / Defeat detection (also triggers if radioactive storm destroys the player!)
+        if (!resultShown) {
           if (aircraft.hp <= 0) {
             resultShown = true;
             setTimeout(() => hud.showResult(false), 650);
-          } else if (boss.defeated && !boss.active) {
+          } else if (combatMode && boss.defeated && !boss.active) {
             resultShown = true;
             hud.showResult(true);
           }
         }
       } else {
+        weather.update(dt, null, camX, camY, viewW, viewH, currentZoom, combat, audio);
         combat.update(dt, aircraft, boss, audio);
       }
 
-      // Smooth camera lead-ahead (slight pull toward boss during close combat!)
       let targetCamX = aircraft.x + Math.cos(aircraft.angle) * (48 + aircraft.boostHeat * 36);
       let targetCamY = aircraft.y + Math.sin(aircraft.angle) * (48 + aircraft.boostHeat * 36);
       if (boss.active && !boss.defeated) {
@@ -271,7 +286,7 @@
 
       const biome = world.getBiomeAt(aircraft.x, aircraft.y);
       audio.update(aircraft.speed, aircraft.boostHeat);
-      hud.update(dt, aircraft, boss, biome, currentFps);
+      hud.update(dt, aircraft, boss, biome, currentFps, weather.getHudBadge());
 
       // Render world
       const [shakeX, shakeY] = combat.getShakeOffset();
@@ -285,20 +300,23 @@
       world.render(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
       atmosphere.drawCloudShadows(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
 
-      // Entities & Combat Layers
+      // Entities, Radioactive Hazards & Combat Layers
       boss.draw(ctx);
+      weather.drawHazardsWorld(ctx);
       combat.drawProjectiles(ctx);
       aircraft.draw(ctx);
       combat.drawVfx(ctx);
 
       ctx.restore();
 
-      // Parallax clouds, wind motes, warm vignette
-      atmosphere.drawParallaxClouds(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
+      // Parallax clouds (turbulent green-slate during storm), wind motes, vignette
+      atmosphere.drawParallaxClouds(ctx, camX, camY, viewW, viewH, currentZoom, elapsed, weather.stormIntensity);
       atmosphere.drawWindMotes(ctx, viewW, viewH, aircraft, dt);
       atmosphere.drawVignette(ctx, viewW, viewH);
 
-      // Offscreen boss arrow + touch thumbstick
+      // Weather lighting tint, acid rain streaks, lightning flashes & hazard edge warnings
+      weather.drawOverlayScreen(ctx, viewW, viewH, camX, camY, currentZoom);
+
       drawBossOffscreenIndicator(ctx);
       controls.drawThumbstick(ctx);
 
