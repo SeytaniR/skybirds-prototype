@@ -1,0 +1,3127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Skybirds Prototype — Exploração Aérea Procedural</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230e365c' stroke='%23d6ae60' stroke-width='2'/%3E%3Cpath d='M25 16l-13-6 2.5 6L12 22z' fill='%23dc4c3f' stroke='%23f6eedb' stroke-width='1.2'/%3E%3C/svg%3E" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0e365c;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f6eedb;
+      touch-action: none;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    /* HUD container */
+    #hud-root {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+      z-index: 10;
+    }
+    #hud-root.hud-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Brass-and-parchment theme panels */
+    .brass-panel {
+      background: linear-gradient(180deg, rgba(28, 36, 44, 0.80), rgba(18, 24, 30, 0.86));
+      border: 1.5px solid rgba(214, 174, 96, 0.65);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 240, 200, 0.16);
+      backdrop-filter: blur(6px);
+    }
+
+    /* Top-left Minimap Radar */
+    #minimap-wrap {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    #minimap-ring {
+      width: 98px;
+      height: 98px;
+      border-radius: 50%;
+      padding: 3px;
+      background: radial-gradient(circle at 30% 25%, #e6be6c, #8c6428 70%, #563a14);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+    #minimap-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #0e365c;
+    }
+    #hud-telemetry {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      font-variant-numeric: tabular-nums;
+      color: #f6e7c0;
+      display: flex;
+      gap: 8px;
+    }
+    #hud-seed {
+      font-size: 10px;
+      font-weight: 600;
+      color: #f4e4bd;
+      letter-spacing: 0.06em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(18, 24, 30, 0.72);
+      border: 1px solid rgba(214, 174, 96, 0.42);
+      backdrop-filter: blur(4px);
+    }
+
+    /* Top-center Biome Banner */
+    #biome-banner {
+      position: absolute;
+      top: 18px;
+      left: 50%;
+      transform: translate(-50%, -14px);
+      text-align: center;
+      padding: 8px 22px;
+      border-radius: 999px;
+      opacity: 0;
+      transition: opacity 0.55s ease, transform 0.55s ease;
+      pointer-events: none;
+      max-width: calc(100vw - 240px);
+    }
+    #biome-banner.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    #biome-name {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+      white-space: nowrap;
+    }
+    #biome-sub {
+      font-size: 11px;
+      color: rgba(244, 234, 208, 0.85);
+      white-space: nowrap;
+    }
+
+    /* Top-right Action Bar */
+    #action-bar {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      max-width: 260px;
+      pointer-events: auto;
+    }
+    .hud-btn {
+      appearance: none;
+      border: 1px solid rgba(214, 174, 96, 0.58);
+      background: rgba(20, 28, 36, 0.78);
+      color: #f6e7c4;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+    }
+    .hud-btn:hover {
+      background: rgba(42, 54, 66, 0.9);
+      border-color: #f0c975;
+    }
+    .hud-btn:active {
+      transform: scale(0.95);
+    }
+    .hud-btn.active {
+      background: rgba(214, 162, 66, 0.28);
+      border-color: #f0c975;
+      color: #fff3d1;
+    }
+
+    /* Bottom-right Boost Gauge & Touch Button */
+    #boost-wrap {
+      position: absolute;
+      right: 18px;
+      bottom: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    #boost-bar-outer {
+      width: 112px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(14, 20, 26, 0.8);
+      border: 1px solid rgba(214, 174, 96, 0.6);
+      overflow: hidden;
+    }
+    #boost-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #d89b38, #f4c65c);
+      transition: width 0.06s linear;
+    }
+    #boost-fill.boosting {
+      background: linear-gradient(90deg, #f2742c, #ffe484);
+      box-shadow: 0 0 12px rgba(255, 168, 64, 0.85);
+    }
+    #btn-boost {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      border: 2.5px solid #e6be6c;
+      background: radial-gradient(circle at 32% 28%, rgba(224, 92, 52, 0.9), rgba(148, 40, 28, 0.92));
+      color: #fff5da;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), inset 0 2px 6px rgba(255, 224, 150, 0.35);
+      cursor: pointer;
+      touch-action: none;
+      transition: transform 0.08s ease, box-shadow 0.12s ease;
+    }
+    #btn-boost.pressed {
+      transform: scale(0.92);
+      box-shadow: 0 0 24px rgba(255, 168, 64, 0.78), inset 0 2px 10px rgba(255, 240, 170, 0.6);
+    }
+
+    /* Minimal Welcome Toast */
+    #welcome-toast {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 18px;
+      border-radius: 12px;
+      text-align: center;
+      pointer-events: none;
+      transition: opacity 0.6s ease, transform 0.6s ease;
+      max-width: calc(100vw - 140px);
+    }
+    #welcome-toast.hidden {
+      opacity: 0;
+      transform: translate(-50%, 16px);
+    }
+    #welcome-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.07em;
+      color: #f6d380;
+      margin-bottom: 2px;
+    }
+    #welcome-desc {
+      font-size: 11px;
+      color: rgba(244, 236, 214, 0.9);
+      line-height: 1.35;
+    }
+
+    /* Floating show HUD button when in Concept Art mode */
+    #btn-show-hud {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 20;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    #btn-show-hud.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    @media (max-width: 600px) {
+      #minimap-ring { width: 78px; height: 78px; }
+      #biome-banner { top: 108px; max-width: calc(100vw - 28px); padding: 6px 14px; }
+      #biome-name { font-size: 13px; }
+      #action-bar { max-width: 195px; gap: 4px; }
+      .hud-btn { font-size: 10px; padding: 5px 8px; }
+      #btn-boost { width: 64px; height: 64px; font-size: 10px; }
+      #welcome-toast { bottom: 16px; left: 14px; transform: none; max-width: calc(100vw - 110px); text-align: left; }
+      #welcome-toast.hidden { transform: translateY(14px); }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <div id="hud-root">
+    <!-- Minimap Radar -->
+    <div id="minimap-wrap">
+      <div id="minimap-ring">
+        <canvas id="minimap-canvas" width="96" height="96"></canvas>
+      </div>
+      <div id="hud-telemetry" class="brass-panel">
+        <span id="hud-coords">0E  0N</span>
+        <span id="hud-speed">121 kt</span>
+      </div>
+      <div id="hud-seed">SEED 482719</div>
+    </div>
+
+    <!-- Biome Banner -->
+    <div id="biome-banner" class="brass-panel">
+      <div id="biome-name">Arquipélago Esmeralda</div>
+      <div id="biome-sub">Ilhas férteis banhadas pelo sol</div>
+    </div>
+
+    <!-- Top-right Action Bar -->
+    <div id="action-bar">
+      <button id="btn-audio" class="hud-btn" type="button">Som: OFF</button>
+      <button id="btn-steer" class="hud-btn" type="button">Teclado/Toque</button>
+      <button id="btn-zoom" class="hud-btn" type="button">105%</button>
+      <button id="btn-seed" class="hud-btn" type="button">Novo Mapa</button>
+      <button id="btn-hide" class="hud-btn" type="button">Modo Arte</button>
+    </div>
+
+    <!-- Welcome Toast -->
+    <div id="welcome-toast" class="brass-panel">
+      <div id="welcome-title">ALBATROZ MK.I — EXPLORAÇÃO LIVRE</div>
+      <div id="welcome-desc">Toque e arraste (mobile) ou use <b>WASD / Setas</b> para voar &middot; <b>Espaço / Shift</b> para Turbo &middot; <b>H</b> Modo Arte</div>
+    </div>
+
+    <!-- Bottom-right Boost Gauge & Button -->
+    <div id="boost-wrap">
+      <div id="boost-bar-outer">
+        <div id="boost-fill"></div>
+      </div>
+      <button id="btn-boost" type="button">TURBO</button>
+    </div>
+  </div>
+
+  <button id="btn-show-hud" class="hud-btn" type="button">Mostrar HUD</button>
+  <script>
+/* === src/noise.js === */
+(function (SB) {
+  'use strict';
+
+  /**
+   * Seeded PRNG (mulberry32). Returns floats in [0, 1).
+   */
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /**
+   * Deterministic integer hash for chunk/world coordinates.
+   */
+  function hashCoords(x, y, seed) {
+    let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 1442695041);
+    h = (h ^ (h >>> 13)) >>> 0;
+    h = Math.imul(h, 1274126177) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+
+  function stringToSeed(str) {
+    if (typeof str === 'number') return str >>> 0;
+    const s = String(str || 'ALBATROZ');
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  // Gradient table for 2D Simplex Noise
+  const GRAD2 = [
+    [1, 1], [-1, 1], [1, -1], [-1, -1],
+    [1, 0], [-1, 0], [0, 1], [0, -1],
+    [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]
+  ];
+  const F2 = 0.5 * (Math.sqrt(3) - 1);
+  const G2 = (3 - Math.sqrt(3)) / 6;
+
+  class Simplex2D {
+    constructor(seed = 1337) {
+      this.seed = seed >>> 0;
+      const rng = mulberry32(this.seed);
+      const p = new Uint8Array(256);
+      for (let i = 0; i < 256; i++) p[i] = i;
+      for (let i = 255; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = p[i];
+        p[i] = p[j];
+        p[j] = tmp;
+      }
+      this.perm = new Uint8Array(512);
+      this.permMod12 = new Uint8Array(512);
+      for (let i = 0; i < 512; i++) {
+        this.perm[i] = p[i & 255];
+        this.permMod12[i] = this.perm[i] % 12;
+      }
+    }
+
+    /**
+     * Returns noise in approximately [-1, 1].
+     */
+    noise(xin, yin) {
+      const perm = this.perm;
+      const permMod12 = this.permMod12;
+
+      const s = (xin + yin) * F2;
+      const i = Math.floor(xin + s);
+      const j = Math.floor(yin + s);
+      const t = (i + j) * G2;
+      const X0 = i - t;
+      const Y0 = j - t;
+      const x0 = xin - X0;
+      const y0 = yin - Y0;
+
+      let i1, j1;
+      if (x0 > y0) {
+        i1 = 1; j1 = 0;
+      } else {
+        i1 = 0; j1 = 1;
+      }
+
+      const x1 = x0 - i1 + G2;
+      const y1 = y0 - j1 + G2;
+      const x2 = x0 - 1 + 2 * G2;
+      const y2 = y0 - 1 + 2 * G2;
+
+      const ii = i & 255;
+      const jj = j & 255;
+
+      let n0 = 0, n1 = 0, n2 = 0;
+
+      let t0 = 0.5 - x0 * x0 - y0 * y0;
+      if (t0 >= 0) {
+        t0 *= t0;
+        const g = GRAD2[permMod12[ii + perm[jj]]];
+        n0 = t0 * t0 * (g[0] * x0 + g[1] * y0);
+      }
+
+      let t1 = 0.5 - x1 * x1 - y1 * y1;
+      if (t1 >= 0) {
+        t1 *= t1;
+        const g = GRAD2[permMod12[ii + i1 + perm[jj + j1]]];
+        n1 = t1 * t1 * (g[0] * x1 + g[1] * y1);
+      }
+
+      let t2 = 0.5 - x2 * x2 - y2 * y2;
+      if (t2 >= 0) {
+        t2 *= t2;
+        const g = GRAD2[permMod12[ii + 1 + perm[jj + 1]]];
+        n2 = t2 * t2 * (g[0] * x2 + g[1] * y2);
+      }
+
+      return 70 * (n0 + n1 + n2);
+    }
+
+    /**
+     * Fractional Brownian motion normalized to roughly [0, 1].
+     */
+    fbm2D(x, y, octaves = 4, lacunarity = 2.02, gain = 0.5) {
+      let sum = 0;
+      let amp = 0.5;
+      let freq = 1;
+      let norm = 0;
+      for (let i = 0; i < octaves; i++) {
+        sum += amp * (this.noise(x * freq, y * freq) * 0.5 + 0.5);
+        norm += amp;
+        amp *= gain;
+        freq *= lacunarity;
+      }
+      return sum / norm;
+    }
+
+    /**
+     * Ridged multifractal noise in [0, 1], great for cliff spines and alpine peaks.
+     */
+    ridged2D(x, y, octaves = 4, lacunarity = 2.08, gain = 0.52) {
+      let sum = 0;
+      let amp = 0.5;
+      let freq = 1;
+      let weight = 1;
+      let norm = 0;
+      for (let i = 0; i < octaves; i++) {
+        let n = 1 - Math.abs(this.noise(x * freq, y * freq));
+        n = n * n * weight;
+        weight = Math.max(0.15, Math.min(1, n * 1.8));
+        sum += n * amp;
+        norm += amp;
+        amp *= gain;
+        freq *= lacunarity;
+      }
+      return Math.min(1, Math.max(0, sum / norm));
+    }
+
+    /**
+     * Domain warping offsets to make infinite coastlines feel hand-painted.
+     */
+    warp2D(x, y, strength = 1.0) {
+      const qx = this.noise(x + 5.2, y + 1.3) * strength;
+      const qy = this.noise(x - 3.7, y + 9.2) * strength;
+      return [qx, qy];
+    }
+  }
+
+  function clamp(v, min, max) {
+    return v < min ? min : v > max ? max : v;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(edge0, edge1, x) {
+    const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function lerpColor(c1, c2, t) {
+    return [
+      Math.round(c1[0] + (c2[0] - c1[0]) * t),
+      Math.round(c1[1] + (c2[1] - c1[1]) * t),
+      Math.round(c1[2] + (c2[2] - c1[2]) * t)
+    ];
+  }
+
+  SB.Noise = {
+    mulberry32,
+    hashCoords,
+    stringToSeed,
+    Simplex2D,
+    clamp,
+    lerp,
+    smoothstep,
+    lerpColor
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/biomes.js === */
+(function (SB) {
+  'use strict';
+
+  const { Simplex2D, mulberry32, hashCoords, clamp, smoothstep, lerpColor } = SB.Noise;
+
+  const BIOMES = {
+    ocean: {
+      id: 'ocean',
+      name: 'Mar de Cobalto',
+      subtitle: 'Correntes turquesa e recifes antigos',
+      accent: '#3ad1d9',
+      chime: [293.66, 369.99, 440.0]
+    },
+    emerald: {
+      id: 'emerald',
+      name: 'Arquipélago Esmeralda',
+      subtitle: 'Ilhas férteis banhadas pelo sol',
+      accent: '#63d471',
+      chime: [329.63, 415.30, 493.88]
+    },
+    bronze: {
+      id: 'bronze',
+      name: 'Serras de Bronze',
+      subtitle: 'Platôs de terracota e moinhos de latão',
+      accent: '#e09a4b',
+      chime: [261.63, 329.63, 392.0]
+    },
+    amber: {
+      id: 'amber',
+      name: 'Dunas de Âmbar',
+      subtitle: 'Areal dourado, oásis e ruínas',
+      accent: '#f0c45c',
+      chime: [293.66, 349.23, 440.0]
+    },
+    swamp: {
+      id: 'swamp',
+      name: 'Pântano de Vapor',
+      subtitle: 'Lagoas de jade e gêiseres termais',
+      accent: '#7cd1b8',
+      chime: [246.94, 311.13, 369.99]
+    },
+    peaks: {
+      id: 'peaks',
+      name: 'Picos Nebulosos',
+      subtitle: 'Cristas alpinas acima das nuvens',
+      accent: '#cbdcf0',
+      chime: [392.0, 493.88, 587.33]
+    }
+  };
+
+  // Painterly RGB palettes matching Steambirds / golden-hour dieselpunk concept art
+  const PAL = {
+    deepSea:      [14, 54, 92],
+    midSea:       [22, 86, 128],
+    coastalSea:   [34, 134, 158],
+    turquoise:    [66, 186, 188],
+    reef:         [98, 208, 198],
+    foam:         [238, 248, 244],
+
+    wetSand:      [194, 162, 114],
+    sand:         [232, 208, 152],
+
+    grassLight:   [134, 178, 86],
+    grassMid:     [96, 148, 68],
+    forestFloor:  [58, 112, 56],
+
+    terracottaLo: [176, 116, 78],
+    terracottaHi: [204, 142, 92],
+    bronzePlateau:[156, 124, 86],
+
+    duneDark:     [206, 158, 82],
+    duneGold:     [238, 198, 118],
+    mesaRed:      [182, 98, 68],
+    oasisWater:   [56, 178, 174],
+
+    swampWater:   [54, 108, 96],
+    swampMoss:    [78, 126, 86],
+    swampMud:     [104, 110, 76],
+
+    rockDark:     [92, 96, 104],
+    rockMid:      [130, 134, 140],
+    rockLight:    [168, 170, 172],
+    snow:         [236, 242, 248]
+  };
+
+  class BiomeGenerator {
+    constructor(seed) {
+      this.seed = seed >>> 0;
+      this.nElev = new Simplex2D(this.seed + 101);
+      this.nDetail = new Simplex2D(this.seed + 211);
+      this.nMoist = new Simplex2D(this.seed + 307);
+      this.nTemp = new Simplex2D(this.seed + 409);
+      this.nRidge = new Simplex2D(this.seed + 503);
+      this.nWarp = new Simplex2D(this.seed + 607);
+    }
+
+    /**
+     * Sample continuous terrain fields at world coordinate (wx, wy).
+     */
+    sample(wx, wy) {
+      // Scale for broad archipelago continents + intimate bays
+      const baseScale = 0.00072;
+      const [qx, qy] = this.nWarp.warp2D(wx * 0.0009, wy * 0.0009, 260);
+      const xw = wx + qx;
+      const yw = wy + qy;
+
+      const continent = this.nElev.fbm2D(xw * baseScale, yw * baseScale, 4, 2.02, 0.5);
+      const islands = this.nDetail.fbm2D(xw * 0.0024 + 17.3, yw * 0.0024 - 9.1, 3, 2.1, 0.48);
+      const ridge = this.nRidge.ridged2D(xw * 0.0018 - 4.4, yw * 0.0018 + 11.7, 3, 2.1, 0.5);
+
+      // Gentle boost around spawn (0,0) so the player always starts over a dramatic archipelago
+      const spawnDist = Math.hypot(wx, wy);
+      const spawnArchipelago = Math.exp(-(spawnDist * spawnDist) / (950 * 950)) * 0.22
+        * (0.55 + 0.45 * Math.sin(Math.atan2(wy, wx) * 3 + 0.8));
+
+      let elevation = continent * 0.62 + islands * 0.26 + ridge * 0.14 + spawnArchipelago;
+
+      // Subtle micro texture for painterly variety
+      const micro = this.nDetail.noise(wx * 0.012, wy * 0.012) * 0.025;
+      elevation = clamp(elevation + micro, 0, 1);
+
+      const moisture = this.nMoist.fbm2D(xw * 0.00062 + 41.2, yw * 0.00062 - 27.8, 3, 2.0, 0.5);
+      const temperature = this.nTemp.fbm2D(xw * 0.00052 - 19.6, yw * 0.00052 + 33.4, 3, 2.0, 0.5);
+
+      // Classify biome
+      let biomeId;
+      if (elevation < 0.475) {
+        biomeId = 'ocean';
+      } else if (elevation > 0.77) {
+        biomeId = 'peaks';
+      } else if (elevation > 0.64 && moisture < 0.62) {
+        biomeId = 'bronze';
+      } else if (temperature > 0.58 && moisture < 0.46) {
+        biomeId = 'amber';
+      } else if (moisture > 0.62 && elevation < 0.58) {
+        biomeId = 'swamp';
+      } else {
+        biomeId = 'emerald';
+      }
+
+      return { elevation, moisture, temperature, ridge, micro, biomeId };
+    }
+
+    /**
+     * Compute painterly base RGB color for a sampled point.
+     */
+    getColor(s) {
+      const e = s.elevation;
+      const m = s.moisture;
+      const t = s.temperature;
+      const v = s.micro * 12;
+
+      let rgb;
+      if (e < 0.34) {
+        rgb = lerpColor(PAL.deepSea, PAL.midSea, smoothstep(0.16, 0.34, e));
+      } else if (e < 0.425) {
+        rgb = lerpColor(PAL.midSea, PAL.coastalSea, smoothstep(0.34, 0.425, e));
+      } else if (e < 0.465) {
+        const k = smoothstep(0.425, 0.465, e);
+        rgb = lerpColor(PAL.coastalSea, PAL.turquoise, k);
+        // Subtle coral reef tint in warm shallows
+        if (t > 0.48 && m < 0.65) {
+          rgb = lerpColor(rgb, PAL.reef, smoothstep(0.43, 0.462, e) * 0.45);
+        }
+      } else if (e < 0.478) {
+        // Soft shoreline foam line blending smoothly into shallow turquoise
+        const fIn = smoothstep(0.464, 0.474, e);
+        const fOut = smoothstep(0.474, 0.478, e);
+        const peak = lerpColor(PAL.turquoise, PAL.foam, fIn * 0.58);
+        rgb = lerpColor(peak, PAL.wetSand, fOut * 0.85);
+      } else if (e < 0.514) {
+        if (s.biomeId === 'swamp') {
+          rgb = lerpColor(PAL.swampWater, PAL.swampMoss, smoothstep(0.478, 0.514, e));
+        } else {
+          const sandT = smoothstep(0.478, 0.502, e);
+          const baseSand = lerpColor(PAL.wetSand, PAL.sand, sandT);
+          let landEdge = PAL.grassLight;
+          if (s.biomeId === 'amber') landEdge = PAL.duneGold;
+          else if (s.biomeId === 'bronze') landEdge = PAL.terracottaLo;
+          rgb = lerpColor(baseSand, landEdge, smoothstep(0.500, 0.514, e));
+        }
+      } else if (e > 0.77) {
+        const peakT = smoothstep(0.77, 0.90, e);
+        if (peakT < 0.52) {
+          rgb = lerpColor(PAL.rockDark, PAL.rockLight, peakT / 0.52);
+        } else {
+          rgb = lerpColor(PAL.rockLight, PAL.snow, smoothstep(0.52, 0.85, peakT));
+        }
+      } else if (s.biomeId === 'amber') {
+        const duneT = smoothstep(0.50, 0.68, e);
+        if (m > 0.39 && e < 0.545) {
+          // Oasis lagoon
+          rgb = lerpColor(PAL.oasisWater, PAL.grassLight, smoothstep(0.525, 0.545, e));
+        } else if (e > 0.61) {
+          rgb = lerpColor(PAL.duneDark, PAL.mesaRed, smoothstep(0.60, 0.66, e));
+        } else {
+          rgb = lerpColor(PAL.duneGold, PAL.duneDark, 0.25 + 0.55 * duneT);
+        }
+      } else if (s.biomeId === 'bronze') {
+        const h = smoothstep(0.60, 0.76, e);
+        rgb = lerpColor(PAL.terracottaLo, PAL.terracottaHi, smoothstep(0.0, 0.55, h));
+        rgb = lerpColor(rgb, PAL.bronzePlateau, smoothstep(0.55, 1.0, h) * 0.65);
+      } else if (s.biomeId === 'swamp') {
+        const w = smoothstep(0.50, 0.58, e);
+        rgb = lerpColor(PAL.swampWater, PAL.swampMoss, w);
+        if (s.ridge > 0.62) {
+          rgb = lerpColor(rgb, PAL.swampMud, 0.38);
+        }
+      } else {
+        // Emerald archipelago (default lush land)
+        const g = smoothstep(0.50, 0.65, e);
+        rgb = lerpColor(PAL.grassLight, PAL.grassMid, g);
+        if (m > 0.48 && e > 0.53) {
+          rgb = lerpColor(rgb, PAL.forestFloor, smoothstep(0.48, 0.72, m) * 0.7);
+        }
+      }
+
+      // Slight painterly grain
+      return [
+        clamp(Math.round(rgb[0] + v * 16), 0, 255),
+        clamp(Math.round(rgb[1] + v * 14), 0, 255),
+        clamp(Math.round(rgb[2] + v * 10), 0, 255)
+      ];
+    }
+
+    /**
+     * Deterministic props & dieselpunk landmarks inside a chunk.
+     * Returned coordinates are in local chunk space [0, chunkSize).
+     */
+    generateChunkProps(cx, cy, chunkSize) {
+      const rng = mulberry32(hashCoords(cx, cy, this.seed + 777));
+      const statics = [];
+      const animated = [];
+
+      const worldX0 = cx * chunkSize;
+      const worldY0 = cy * chunkSize;
+
+      // 1. Trees / foliage / desert rocks
+      const attempts = 30;
+      for (let i = 0; i < attempts; i++) {
+        const lx = rng() * chunkSize;
+        const ly = rng() * chunkSize;
+        const s = this.sample(worldX0 + lx, worldY0 + ly);
+
+        if (s.elevation > 0.515 && s.elevation < 0.75) {
+          if (s.biomeId === 'emerald' && s.moisture > 0.36 && rng() < 0.8) {
+            statics.push({
+              type: 'tree',
+              x: lx,
+              y: ly,
+              r: 6 + rng() * 7,
+              variant: Math.floor(rng() * 3),
+              rot: rng() * Math.PI * 2
+            });
+          } else if (s.biomeId === 'swamp' && rng() < 0.55) {
+            statics.push({
+              type: 'willow',
+              x: lx,
+              y: ly,
+              r: 7 + rng() * 6,
+              rot: rng() * Math.PI * 2
+            });
+          } else if (s.biomeId === 'amber' && rng() < 0.28) {
+            statics.push({
+              type: rng() < 0.45 ? 'ruin' : 'rock',
+              x: lx,
+              y: ly,
+              r: 5 + rng() * 6,
+              rot: rng() * Math.PI * 2
+            });
+          } else if (s.biomeId === 'bronze' && rng() < 0.36) {
+            statics.push({
+              type: rng() < 0.3 ? 'pine' : 'rock',
+              x: lx,
+              y: ly,
+              r: 5 + rng() * 6,
+              rot: rng() * Math.PI * 2
+            });
+          }
+        } else if (s.elevation > 0.76 && s.elevation < 0.86 && rng() < 0.35) {
+          statics.push({
+            type: 'rock',
+            x: lx,
+            y: ly,
+            r: 5 + rng() * 7,
+            rot: rng() * Math.PI * 2
+          });
+        }
+      }
+
+      // 2. Signature dieselpunk landmarks (sparse, memorable sights)
+      const centerS = this.sample(worldX0 + chunkSize * 0.5, worldY0 + chunkSize * 0.5);
+      const landmarkRoll = rng();
+
+      if (centerS.elevation > 0.58 && centerS.elevation < 0.75 && landmarkRoll < 0.38) {
+        // Brass windmill on sunlit highland/emerald ridge
+        const lx = 48 + rng() * (chunkSize - 96);
+        const ly = 48 + rng() * (chunkSize - 96);
+        const ls = this.sample(worldX0 + lx, worldY0 + ly);
+        if (ls.elevation > 0.54 && ls.elevation < 0.76) {
+          animated.push({
+            type: 'windmill',
+            x: lx,
+            y: ly,
+            wx: worldX0 + lx,
+            wy: worldY0 + ly,
+            speed: (rng() < 0.5 ? 1 : -1) * (0.9 + rng() * 0.65),
+            phase: rng() * Math.PI * 2
+          });
+        }
+      } else if (centerS.elevation > 0.46 && centerS.elevation < 0.53 && landmarkRoll < 0.30) {
+        // Coastal lighthouse or airship wooden dock
+        const lx = 52 + rng() * (chunkSize - 104);
+        const ly = 52 + rng() * (chunkSize - 104);
+        const ls = this.sample(worldX0 + lx, worldY0 + ly);
+        if (ls.elevation > 0.48 && ls.elevation < 0.56) {
+          if (rng() < 0.52) {
+            animated.push({
+              type: 'lighthouse',
+              x: lx,
+              y: ly,
+              wx: worldX0 + lx,
+              wy: worldY0 + ly,
+              speed: 0.75 + rng() * 0.35,
+              phase: rng() * Math.PI * 2
+            });
+          } else {
+            statics.push({
+              type: 'dock',
+              x: lx,
+              y: ly,
+              rot: rng() * Math.PI * 2
+            });
+          }
+        }
+      } else if (centerS.biomeId === 'swamp' && landmarkRoll < 0.55) {
+        // Rising steam geyser vents
+        const lx = 44 + rng() * (chunkSize - 88);
+        const ly = 44 + rng() * (chunkSize - 88);
+        animated.push({
+          type: 'steam',
+          x: lx,
+          y: ly,
+          wx: worldX0 + lx,
+          wy: worldY0 + ly,
+          phase: rng() * 10
+        });
+      } else if (centerS.elevation < 0.43 && landmarkRoll < 0.20) {
+        // Tiny peaceful sailboat drifting in cobalt ocean
+        const lx = 40 + rng() * (chunkSize - 80);
+        const ly = 40 + rng() * (chunkSize - 80);
+        animated.push({
+          type: 'boat',
+          x: lx,
+          y: ly,
+          wx: worldX0 + lx,
+          wy: worldY0 + ly,
+          dir: rng() * Math.PI * 2,
+          speed: 9 + rng() * 8,
+          phase: rng() * Math.PI * 2
+        });
+      }
+
+      // Subtle coastal foam rings near beaches
+      if (centerS.elevation > 0.45 && centerS.elevation < 0.49 && rng() < 0.65) {
+        for (let k = 0; k < 2; k++) {
+          const lx = 36 + rng() * (chunkSize - 72);
+          const ly = 36 + rng() * (chunkSize - 72);
+          const ls = this.sample(worldX0 + lx, worldY0 + ly);
+          if (ls.elevation > 0.455 && ls.elevation < 0.48) {
+            animated.push({
+              type: 'foam',
+              x: lx,
+              y: ly,
+              wx: worldX0 + lx,
+              wy: worldY0 + ly,
+              r: 10 + rng() * 14,
+              phase: rng() * Math.PI * 2
+            });
+          }
+        }
+      }
+
+      return { statics, animated };
+    }
+  }
+
+  SB.Biomes = {
+    BIOMES,
+    BiomeGenerator
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/world.js === */
+(function (SB) {
+  'use strict';
+
+  const { BiomeGenerator, BIOMES } = SB.Biomes;
+  const { clamp } = SB.Noise;
+
+  const CHUNK_SIZE = 256;
+  const TILE_STEP = 2; // 128x128 crisp painterly grid baked smoothly to 256x256
+  const GRID_N = CHUNK_SIZE / TILE_STEP;
+  const PROP_PAD = 28; // Allows tree canopies & shadows to cross chunk borders seamlessly
+  const MAX_CACHE = 96;
+  const BAKE_BUDGET_PER_FRAME = 2;
+
+  class World {
+    constructor(seed) {
+      this.setSeed(seed);
+      this.cache = new Map(); // key -> { cx, cy, canvas, propsCanvas, animated, lastUsed }
+      this.frameCounter = 0;
+      this.totalBaked = 0;
+    }
+
+    setSeed(seed) {
+      this.seed = seed >>> 0;
+      this.gen = new BiomeGenerator(this.seed);
+      this.cache = new Map();
+      this.totalBaked = 0;
+    }
+
+    key(cx, cy) {
+      return cx + ',' + cy;
+    }
+
+    sample(wx, wy) {
+      return this.gen.sample(wx, wy);
+    }
+
+    getBiomeAt(wx, wy) {
+      const s = this.gen.sample(wx, wy);
+      return BIOMES[s.biomeId] || BIOMES.ocean;
+    }
+
+    /**
+     * Bake a single chunk onto:
+     * 1. `canvas` (256x256): strictly seamless terrain from a 2px-padded low-res buffer
+     * 2. `propsCanvas` (312x312): transparent padded overlay so trees/rocks/docks never clip
+     */
+    bakeChunk(cx, cy) {
+      const canvas = document.createElement('canvas');
+      canvas.width = CHUNK_SIZE;
+      canvas.height = CHUNK_SIZE;
+      const ctx = canvas.getContext('2d');
+
+      const imgPad = 2;
+      const lowN = GRID_N + imgPad * 2;
+      const elevPad = imgPad + 1;
+      const stride = GRID_N + elevPad * 2;
+      const elevGrid = new Float32Array(stride * stride);
+      const samples = new Array(lowN * lowN);
+
+      const wx0 = cx * CHUNK_SIZE;
+      const wy0 = cy * CHUNK_SIZE;
+
+      for (let gy = -elevPad; gy < GRID_N + elevPad; gy++) {
+        const wy = wy0 + (gy + 0.5) * TILE_STEP;
+        for (let gx = -elevPad; gx < GRID_N + elevPad; gx++) {
+          const wx = wx0 + (gx + 0.5) * TILE_STEP;
+          const s = this.gen.sample(wx, wy);
+          elevGrid[(gy + elevPad) * stride + (gx + elevPad)] = s.elevation;
+          if (gx >= -imgPad && gx < GRID_N + imgPad && gy >= -imgPad && gy < GRID_N + imgPad) {
+            samples[(gy + imgPad) * lowN + (gx + imgPad)] = s;
+          }
+        }
+      }
+
+      const low = document.createElement('canvas');
+      low.width = lowN;
+      low.height = lowN;
+      const lctx = low.getContext('2d');
+      const img = lctx.createImageData(lowN, lowN);
+      const data = img.data;
+
+      // NW sun direction (normalized)
+      const sunX = -0.68;
+      const sunY = -0.68;
+
+      for (let gy = -imgPad; gy < GRID_N + imgPad; gy++) {
+        const ly = gy + imgPad;
+        const ey = gy + elevPad;
+        const wy = wy0 + (gy + 0.5) * TILE_STEP;
+        for (let gx = -imgPad; gx < GRID_N + imgPad; gx++) {
+          const lx = gx + imgPad;
+          const ex = gx + elevPad;
+          const wx = wx0 + (gx + 0.5) * TILE_STEP;
+          const s = samples[ly * lowN + lx];
+          const rgb = this.gen.getColor(s);
+
+          // Central-difference elevation gradient for crisp relief
+          const eL = elevGrid[ey * stride + (ex - 1)];
+          const eR = elevGrid[ey * stride + (ex + 1)];
+          const eU = elevGrid[(ey - 1) * stride + ex];
+          const eD = elevGrid[(ey + 1) * stride + ex];
+
+          const dx = (eR - eL) * 44;
+          const dy = (eD - eU) * 44;
+
+          if (s.elevation > 0.474) {
+            const dot = -(dx * sunX + dy * sunY);
+            const shade = clamp(0.96 + dot * 0.42, 0.68, 1.22);
+            const warm = clamp(dot * 16, -12, 16);
+            rgb[0] = clamp(Math.round(rgb[0] * shade + warm * 0.9), 0, 255);
+            rgb[1] = clamp(Math.round(rgb[1] * shade + warm * 0.4), 0, 255);
+            rgb[2] = clamp(Math.round(rgb[2] * shade - warm * 0.5), 0, 255);
+
+            // Subtle topographic terrace lines on highlands
+            if (s.elevation > 0.58) {
+              const terrace = (s.elevation * 15) % 1;
+              if (terrace < 0.06) {
+                rgb[0] = clamp(rgb[0] - 9, 0, 255);
+                rgb[1] = clamp(rgb[1] - 8, 0, 255);
+                rgb[2] = clamp(rgb[2] - 6, 0, 255);
+              }
+            }
+          } else {
+            // Subtle continuous ocean wave shimmer
+            const wave = Math.sin(wx * 0.042 + wy * 0.028) * 3.0;
+            rgb[0] = clamp(Math.round(rgb[0] + wave * 0.4), 0, 255);
+            rgb[1] = clamp(Math.round(rgb[1] + wave * 0.8), 0, 255);
+            rgb[2] = clamp(Math.round(rgb[2] + wave * 1.1), 0, 255);
+          }
+
+          const idx = (ly * lowN + lx) * 4;
+          data[idx] = rgb[0];
+          data[idx + 1] = rgb[1];
+          data[idx + 2] = rgb[2];
+          data[idx + 3] = 255;
+        }
+      }
+
+      lctx.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      // Sample strictly interior [imgPad..GRID_N+imgPad] so filtering pulls real neighbor texels
+      ctx.drawImage(low, imgPad, imgPad, GRID_N, GRID_N, 0, 0, CHUNK_SIZE, CHUNK_SIZE);
+
+      // Bake static props onto a padded transparent canvas so trees never clip at chunk borders
+      const propsCanvas = document.createElement('canvas');
+      propsCanvas.width = CHUNK_SIZE + PROP_PAD * 2;
+      propsCanvas.height = CHUNK_SIZE + PROP_PAD * 2;
+      const pctx = propsCanvas.getContext('2d');
+      pctx.translate(PROP_PAD, PROP_PAD);
+
+      const props = this.gen.generateChunkProps(cx, cy, CHUNK_SIZE);
+      for (let i = 0; i < props.statics.length; i++) {
+        this.drawStaticProp(pctx, props.statics[i]);
+      }
+
+      this.totalBaked++;
+      return {
+        cx,
+        cy,
+        canvas,
+        propsCanvas,
+        animated: props.animated,
+        lastUsed: this.frameCounter
+      };
+    }
+
+    drawStaticProp(ctx, p) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+
+      if (p.type === 'tree' || p.type === 'willow') {
+        const r = p.r;
+        // Soft SE drop shadow matching NW golden-hour sun
+        ctx.fillStyle = 'rgba(18, 36, 24, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(r * 0.42, r * 0.46, r * 1.05, r * 0.9, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const baseColors = p.type === 'willow'
+          ? ['#396e5a', '#4f8f72', '#7cb892']
+          : [
+              ['#2d683e', '#488d48', '#83bd58'],
+              ['#3a6e32', '#5c963c', '#a2c65a'],
+              ['#2c5d42', '#3f8054', '#6fb069']
+            ][p.variant || 0];
+
+        // Dark outer canopy cluster
+        ctx.fillStyle = baseColors[0];
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.arc(r * 0.45, -r * 0.25, r * 0.65, 0, Math.PI * 2);
+        ctx.arc(-r * 0.4, r * 0.32, r * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mid crown
+        ctx.fillStyle = baseColors[1];
+        ctx.beginPath();
+        ctx.arc(-r * 0.14, -r * 0.16, r * 0.78, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Warm sunlit NW highlight
+        ctx.fillStyle = baseColors[2];
+        ctx.beginPath();
+        ctx.arc(-r * 0.34, -r * 0.36, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'pine') {
+        const r = p.r;
+        ctx.fillStyle = 'rgba(20, 26, 22, 0.36)';
+        ctx.beginPath();
+        ctx.ellipse(r * 0.45, r * 0.5, r * 0.9, r * 0.65, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(p.rot);
+        ctx.fillStyle = '#27523a';
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          const rad = i % 2 === 0 ? r * 1.05 : r * 0.52;
+          if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#538a56';
+        ctx.beginPath();
+        ctx.arc(-r * 0.15, -r * 0.15, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'rock') {
+        const r = p.r;
+        ctx.fillStyle = 'rgba(28, 22, 18, 0.30)';
+        ctx.beginPath();
+        ctx.ellipse(r * 0.35, r * 0.42, r * 0.95, r * 0.72, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(p.rot);
+        ctx.fillStyle = '#736f6c';
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.85, -r * 0.2);
+        ctx.lineTo(-r * 0.2, -r * 0.85);
+        ctx.lineTo(r * 0.72, -r * 0.45);
+        ctx.lineTo(r * 0.85, r * 0.4);
+        ctx.lineTo(r * 0.1, r * 0.78);
+        ctx.lineTo(-r * 0.65, r * 0.55);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#b4ada4';
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.65, -r * 0.18);
+        ctx.lineTo(-r * 0.15, -r * 0.7);
+        ctx.lineTo(r * 0.42, -r * 0.32);
+        ctx.lineTo(-r * 0.05, r * 0.18);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.type === 'ruin') {
+        // Ancient brass/sandstone ring ruin
+        ctx.rotate(p.rot);
+        ctx.strokeStyle = 'rgba(92, 68, 42, 0.45)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r * 1.4, 0.3, Math.PI * 1.65);
+        ctx.stroke();
+        ctx.strokeStyle = '#d4b27c';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r * 1.4, 0.3, Math.PI * 1.65);
+        ctx.stroke();
+      } else if (p.type === 'dock') {
+        // Dieselpunk wooden airship/sea pier with brass mooring ring
+        ctx.rotate(p.rot);
+        ctx.fillStyle = 'rgba(18, 22, 26, 0.32)';
+        ctx.fillRect(-16, -4, 38, 12);
+
+        ctx.fillStyle = '#8b5e3c';
+        ctx.fillRect(-18, -6, 36, 12);
+        ctx.strokeStyle = '#563720';
+        ctx.lineWidth = 1;
+        for (let x = -14; x <= 14; x += 4) {
+          ctx.beginPath();
+          ctx.moveTo(x, -6);
+          ctx.lineTo(x, 6);
+          ctx.stroke();
+        }
+        // Brass mooring pad
+        ctx.fillStyle = '#c89d54';
+        ctx.beginPath();
+        ctx.arc(18, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#6c492c';
+        ctx.beginPath();
+        ctx.arc(18, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        // Tiny crimson warehouse roof
+        ctx.fillStyle = '#a23b32';
+        ctx.fillRect(-18, -9, 13, 18);
+        ctx.fillStyle = '#c45245';
+        ctx.fillRect(-18, -9, 6, 18);
+      }
+
+      ctx.restore();
+    }
+
+    /**
+     * Draw visible chunks and animated world landmarks.
+     */
+    render(ctx, camX, camY, viewW, viewH, zoom, time) {
+      this.frameCounter++;
+      const halfW = viewW / (2 * zoom);
+      const halfH = viewH / (2 * zoom);
+
+      const minCX = Math.floor((camX - halfW) / CHUNK_SIZE) - 1;
+      const maxCX = Math.floor((camX + halfW) / CHUNK_SIZE) + 1;
+      const minCY = Math.floor((camY - halfH) / CHUNK_SIZE) - 1;
+      const maxCY = Math.floor((camY + halfH) / CHUNK_SIZE) + 1;
+
+      const missing = [];
+      const visibleChunks = [];
+
+      for (let cy = minCY; cy <= maxCY; cy++) {
+        for (let cx = minCX; cx <= maxCX; cx++) {
+          const k = this.key(cx, cy);
+          const entry = this.cache.get(k);
+          if (entry) {
+            entry.lastUsed = this.frameCounter;
+            visibleChunks.push(entry);
+          } else {
+            const dist = Math.hypot((cx + 0.5) * CHUNK_SIZE - camX, (cy + 0.5) * CHUNK_SIZE - camY);
+            missing.push({ cx, cy, dist, k });
+          }
+        }
+      }
+
+      // Bake closest missing chunks first, strictly budgeted for silky 60 FPS
+      if (missing.length > 0) {
+        missing.sort((a, b) => a.dist - b.dist);
+        const budget = this.totalBaked < 10 ? 5 : BAKE_BUDGET_PER_FRAME;
+        for (let i = 0; i < Math.min(budget, missing.length); i++) {
+          const m = missing[i];
+          const baked = this.bakeChunk(m.cx, m.cy);
+          this.cache.set(m.k, baked);
+          visibleChunks.push(baked);
+        }
+      }
+
+      // LRU eviction
+      if (this.cache.size > MAX_CACHE) {
+        const entries = Array.from(this.cache.entries());
+        entries.sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+        const removeCount = this.cache.size - MAX_CACHE;
+        for (let i = 0; i < removeCount; i++) {
+          this.cache.delete(entries[i][0]);
+        }
+      }
+
+      // Fill deep ocean fallback behind unbaked outer edge
+      ctx.fillStyle = '#0e365c';
+      ctx.fillRect(camX - halfW - 10, camY - halfH - 10, halfW * 2 + 20, halfH * 2 + 20);
+
+      // Pass 1: Strictly seamless terrain canvases
+      for (let i = 0; i < visibleChunks.length; i++) {
+        const c = visibleChunks[i];
+        ctx.drawImage(c.canvas, c.cx * CHUNK_SIZE - 0.25, c.cy * CHUNK_SIZE - 0.25, CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5);
+      }
+
+      // Subtle sunlit ocean sparkle glints
+      this.drawOceanGlints(ctx, camX, camY, halfW, halfH, time);
+
+      // Pass 2: Unclipped static props (trees, shadows, rocks, ruins, docks)
+      for (let i = 0; i < visibleChunks.length; i++) {
+        const c = visibleChunks[i];
+        ctx.drawImage(c.propsCanvas, c.cx * CHUNK_SIZE - PROP_PAD, c.cy * CHUNK_SIZE - PROP_PAD);
+      }
+
+      // Pass 3: Live animated props & landmarks on top of terrain
+      for (let i = 0; i < visibleChunks.length; i++) {
+        const list = visibleChunks[i].animated;
+        for (let j = 0; j < list.length; j++) {
+          this.drawAnimatedProp(ctx, list[j], time);
+        }
+      }
+    }
+
+    drawOceanGlints(ctx, camX, camY, halfW, halfH, time) {
+      const cell = 140;
+      const x0 = Math.floor((camX - halfW) / cell);
+      const x1 = Math.floor((camX + halfW) / cell);
+      const y0 = Math.floor((camY - halfH) / cell);
+      const y1 = Math.floor((camY + halfH) / cell);
+
+      ctx.strokeStyle = 'rgba(255, 250, 224, 0.24)';
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const h = Math.sin(x * 12.9898 + y * 78.233 + this.seed * 0.01) * 43758.5453;
+          const f = h - Math.floor(h);
+          if (f > 0.65) continue;
+          const wx = (x + 0.2 + f * 0.7) * cell + Math.sin(time * 0.7 + f * 10) * 8;
+          const wy = (y + 0.3 + ((f * 7) % 1) * 0.5) * cell;
+          const s = this.gen.sample(wx, wy);
+          if (s.elevation < 0.455) {
+            const pulse = Math.max(0, Math.sin(time * 2.1 + f * 31.4));
+            if (pulse > 0.2) {
+              const len = 5 + pulse * 9;
+              ctx.globalAlpha = pulse * 0.55;
+              ctx.beginPath();
+              ctx.moveTo(wx - len * 0.5, wy);
+              ctx.lineTo(wx + len * 0.5, wy);
+              ctx.stroke();
+            }
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    drawAnimatedProp(ctx, p, time) {
+      ctx.save();
+      ctx.translate(p.wx, p.wy);
+
+      if (p.type === 'windmill') {
+        const ang = time * p.speed + p.phase;
+        // Shadow
+        ctx.fillStyle = 'rgba(26, 18, 12, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(7, 8, 11, 10, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tower roof
+        ctx.fillStyle = '#a44834';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#d99e4e';
+        ctx.beginPath();
+        ctx.arc(-1.5, -1.5, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating brass & cream canvas sails
+        ctx.rotate(ang);
+        for (let i = 0; i < 4; i++) {
+          ctx.rotate(Math.PI * 0.5);
+          ctx.fillStyle = '#5f4329';
+          ctx.fillRect(2, -1.1, 20, 2.2);
+          ctx.fillStyle = '#f4e6c6';
+          ctx.strokeStyle = '#9c7848';
+          ctx.lineWidth = 0.8;
+          ctx.fillRect(7, 0.8, 14, 5.2);
+          ctx.strokeRect(7, 0.8, 14, 5.2);
+        }
+        ctx.fillStyle = '#e5b963';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'lighthouse') {
+        const ang = time * p.speed + p.phase;
+        // Sweeping golden light cone
+        ctx.save();
+        ctx.rotate(ang);
+        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 88);
+        grad.addColorStop(0, 'rgba(255, 240, 175, 0.45)');
+        grad.addColorStop(1, 'rgba(255, 240, 175, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 88, -0.26, 0.26);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Tower shadow & base
+        ctx.fillStyle = 'rgba(20, 24, 30, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(5, 6, 9, 8.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f0ebe0';
+        ctx.beginPath();
+        ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#b93f33';
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff5c2';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'steam') {
+        // Rising translucent thermal steam rings
+        for (let i = 0; i < 3; i++) {
+          const t = ((time * 0.45 + p.phase + i / 3) % 1);
+          const r = 4 + t * 22;
+          ctx.fillStyle = 'rgba(232, 246, 242, ' + ((1 - t) * 0.28).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(t * 14, -t * 10, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(54, 92, 82, 0.65)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'foam') {
+        const t = (time * 0.52 + p.phase) % (Math.PI * 2);
+        const pulse = Math.sin(t) * 0.5 + 0.5;
+        const outerR = p.r + pulse * 6;
+        const grad = ctx.createRadialGradient(0, 0, Math.max(1, outerR * 0.55), 0, 0, outerR);
+        grad.addColorStop(0, 'rgba(244, 252, 250, 0)');
+        grad.addColorStop(0.75, 'rgba(244, 252, 250, ' + (0.06 + pulse * 0.11).toFixed(3) + ')');
+        grad.addColorStop(1, 'rgba(244, 252, 250, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, outerR * 1.15, outerR * 0.85, p.phase * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'boat') {
+        // Peaceful bobbing & circular drift sailboat with white wake
+        const loop = time * 0.22 + p.phase;
+        const bx = Math.cos(loop) * 26;
+        const by = Math.sin(loop) * 16;
+        const heading = Math.atan2(Math.cos(loop) * 16, -Math.sin(loop) * 26);
+        ctx.translate(bx, by);
+        ctx.rotate(heading);
+
+        // V-shaped wake
+        ctx.strokeStyle = 'rgba(235, 248, 252, 0.36)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-6, 0);
+        ctx.lineTo(-22, -7);
+        ctx.moveTo(-6, 0);
+        ctx.lineTo(-22, 7);
+        ctx.stroke();
+
+        // Hull
+        ctx.fillStyle = '#7e4e32';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7.5, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cream sail catching golden sun
+        ctx.fillStyle = '#f8f0dc';
+        ctx.beginPath();
+        ctx.ellipse(1, -2.2, 4.2, 1.8, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  SB.World = {
+    CHUNK_SIZE,
+    World
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/aircraft.js === */
+(function (SB) {
+  'use strict';
+
+  const { clamp, lerp } = SB.Noise;
+
+  /**
+   * Shortest signed angle delta in (-PI, PI].
+   */
+  function angleDiff(from, to) {
+    let d = (to - from) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  class Aircraft {
+    constructor(x = 0, y = 0) {
+      this.x = x;
+      this.y = y;
+      this.angle = -Math.PI * 0.28; // Scenic NE heading
+      this.speed = 185;
+      this.cruiseSpeed = 195;
+      this.boostSpeed = 375;
+      this.minSpeed = 95;
+
+      this.bank = 0; // -1 (left) to +1 (right)
+      this.propPhase = 0;
+      this.altitude = 1.0; // Visual bobbing multiplier
+      this.boostFuel = 1.0; // 0..1 steam pressure
+      this.boosting = false;
+      this.boostHeat = 0; // 0..1 visual afterburner glow
+
+      // Ribbon contrails (left & right wingtips)
+      this.trailL = [];
+      this.trailR = [];
+      this.maxTrail = 28;
+
+      // Exhaust steam / flame particles
+      this.particles = [];
+
+      // Fluttering red aviator scarf Verlet trail (world space)
+      this.scarf = [];
+      for (let i = 0; i < 8; i++) {
+        this.scarf.push({ x: x - i * 4, y: y });
+      }
+      this.time = 0;
+      this.spawnTimer = 0;
+    }
+
+    reset(x = 0, y = 0) {
+      this.x = x;
+      this.y = y;
+      this.angle = -Math.PI * 0.28;
+      this.bank = 0;
+      this.boostFuel = 1.0;
+      this.boosting = false;
+      this.boostHeat = 0;
+      this.trailL.length = 0;
+      this.trailR.length = 0;
+      this.particles.length = 0;
+      for (let i = 0; i < this.scarf.length; i++) {
+        this.scarf[i].x = x - i * 4;
+        this.scarf[i].y = y;
+      }
+    }
+
+    update(dt, input) {
+      this.time += dt;
+
+      // Determine desired heading / turn rate
+      let turnRate = 0;
+      const maxTurn = this.boosting ? 2.8 : 3.35;
+
+      if (input.hasTargetDir) {
+        const targetAngle = Math.atan2(input.dirY, input.dirX);
+        const diff = angleDiff(this.angle, targetAngle);
+        turnRate = clamp(diff * 6.0, -maxTurn, maxTurn);
+      } else if (input.turnAxis) {
+        turnRate = clamp(input.turnAxis, -1, 1) * maxTurn;
+      }
+
+      this.angle += turnRate * dt;
+
+      // Visual wing banking follows turn rate smoothly
+      const targetBank = clamp(turnRate / maxTurn, -1, 1);
+      this.bank = lerp(this.bank, targetBank, Math.min(1, dt * 8.5));
+
+      // Boost / steam pressure management
+      const wantBoost = input.boost && (this.boostFuel > 0.05 || (this.boosting && this.boostFuel > 0));
+      if (wantBoost) {
+        this.boosting = true;
+        this.boostFuel = Math.max(0, this.boostFuel - dt * 0.34);
+      } else {
+        this.boosting = false;
+        this.boostFuel = Math.min(1, this.boostFuel + dt * 0.24);
+      }
+      this.boostHeat = lerp(this.boostHeat, this.boosting ? 1 : 0, Math.min(1, dt * 10));
+
+      // Throttle & speed
+      const throttle = input.hasTargetDir ? clamp(0.65 + input.magnitude * 0.45, 0.6, 1.08) : 1.0;
+      const targetSpeed = this.boosting
+        ? this.boostSpeed
+        : Math.max(this.minSpeed, this.cruiseSpeed * throttle);
+      this.speed = lerp(this.speed, targetSpeed, Math.min(1, dt * 5.2));
+
+      // Move forward
+      const vx = Math.cos(this.angle) * this.speed;
+      const vy = Math.sin(this.angle) * this.speed;
+      this.x += vx * dt;
+      this.y += vy * dt;
+
+      // Gentle altitude float & propeller spin
+      this.altitude = 1.0 + Math.sin(this.time * 1.9) * 0.035 + this.boostHeat * 0.06;
+      this.propPhase += dt * (this.boosting ? 76 : 48);
+
+      // Wingtip world coordinates (foreshortened when banking)
+      const cosA = Math.cos(this.angle);
+      const sinA = Math.sin(this.angle);
+      const perpX = -sinA;
+      const perpY = cosA;
+      const bankSpan = 1 - Math.abs(this.bank) * 0.24;
+      const tipSpan = 26 * bankSpan;
+
+      const lx = this.x + perpX * -tipSpan - cosA * 1;
+      const ly = this.y + perpY * -tipSpan - sinA * 1;
+      const rx = this.x + perpX * tipSpan - cosA * 1;
+      const ry = this.y + perpY * tipSpan - sinA * 1;
+
+      this.trailL.unshift({ x: lx, y: ly, a: Math.abs(this.bank) * 0.65 + this.boostHeat * 0.5 + 0.14 });
+      this.trailR.unshift({ x: rx, y: ry, a: Math.abs(this.bank) * 0.65 + this.boostHeat * 0.5 + 0.14 });
+      if (this.trailL.length > this.maxTrail) this.trailL.pop();
+      if (this.trailR.length > this.maxTrail) this.trailR.pop();
+
+      // Update fluttering red aviator scarf behind open cockpit
+      const neckX = this.x - cosA * 3.5;
+      const neckY = this.y - sinA * 3.5;
+      this.scarf[0].x = neckX;
+      this.scarf[0].y = neckY;
+
+      const segLen = 3.8 + this.boostHeat * 1.1;
+      const windFlutter = Math.sin(this.time * (this.boosting ? 26 : 15)) * (1.8 + this.boostHeat * 1.4);
+      for (let i = 1; i < this.scarf.length; i++) {
+        const prev = this.scarf[i - 1];
+        const curr = this.scarf[i];
+        // Blow gently backward along aircraft tail + sinusoidal wave
+        curr.x -= cosA * (this.speed * 0.24 * dt) - perpX * (windFlutter * i * 0.22 * dt * 6);
+        curr.y -= sinA * (this.speed * 0.24 * dt) - perpY * (windFlutter * i * 0.22 * dt * 6);
+        const ddx = curr.x - prev.x;
+        const ddy = curr.y - prev.y;
+        const dist = Math.hypot(ddx, ddy) || 0.001;
+        curr.x = prev.x + (ddx / dist) * segLen;
+        curr.y = prev.y + (ddy / dist) * segLen;
+      }
+
+      // Emit exhaust steam / afterburner sparks
+      this.spawnTimer += dt;
+      const interval = this.boosting ? 0.018 : 0.055;
+      while (this.spawnTimer >= interval) {
+        this.spawnTimer -= interval;
+        const tailX = this.x - cosA * 22;
+        const tailY = this.y - sinA * 22;
+        const jitter = (Math.random() - 0.5) * 4;
+        if (this.boosting) {
+          this.particles.push({
+            x: tailX + perpX * jitter,
+            y: tailY + perpY * jitter,
+            vx: -cosA * (75 + Math.random() * 55) + perpX * (Math.random() - 0.5) * 28,
+            vy: -sinA * (75 + Math.random() * 55) + perpY * (Math.random() - 0.5) * 28,
+            life: 0,
+            maxLife: 0.26 + Math.random() * 0.16,
+            size: 4 + Math.random() * 4.5,
+            kind: Math.random() < 0.55 ? 'flame' : 'spark'
+          });
+        } else {
+          this.particles.push({
+            x: tailX + perpX * (Math.random() < 0.5 ? -5 : 5),
+            y: tailY + perpY * (Math.random() < 0.5 ? -5 : 5),
+            vx: -cosA * 18 + (Math.random() - 0.5) * 14,
+            vy: -sinA * 18 + (Math.random() - 0.5) * 14,
+            life: 0,
+            maxLife: 0.45 + Math.random() * 0.25,
+            size: 2.5 + Math.random() * 2.5,
+            kind: 'smoke'
+          });
+        }
+      }
+
+      // Age particles
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.kind === 'smoke') {
+          p.size += dt * 7.5;
+        }
+      }
+    }
+
+    drawContrails(ctx) {
+      this._drawRibbon(ctx, this.trailL);
+      this._drawRibbon(ctx, this.trailR);
+    }
+
+    _drawRibbon(ctx, pts) {
+      if (pts.length < 2) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < pts.length - 1; i++) {
+        const t = 1 - i / pts.length;
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const alpha = p0.a * t * 0.52;
+        if (alpha < 0.015) continue;
+        ctx.strokeStyle = this.boostHeat > 0.35
+          ? 'rgba(255, 244, 210, ' + alpha.toFixed(3) + ')'
+          : 'rgba(244, 250, 255, ' + alpha.toFixed(3) + ')';
+        ctx.lineWidth = 1.2 + t * (2.6 + this.boostHeat * 1.4);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    drawParticles(ctx) {
+      ctx.save();
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        const t = p.life / p.maxLife;
+        const inv = 1 - t;
+        if (p.kind === 'smoke') {
+          ctx.fillStyle = 'rgba(232, 232, 224, ' + (inv * 0.32).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.kind === 'flame') {
+          ctx.fillStyle = t < 0.4
+            ? 'rgba(255, 238, 150, ' + (inv * 0.9).toFixed(3) + ')'
+            : 'rgba(244, 122, 42, ' + (inv * 0.72).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.45 + inv * 0.7), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = 'rgba(255, 200, 96, ' + (inv * 0.95).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * 0.38, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    drawShadow(ctx) {
+      const bankSpan = 1 - Math.abs(this.bank) * 0.25;
+      const offset = 34 * this.altitude;
+      ctx.save();
+      ctx.translate(this.x + offset, this.y + offset * 1.12);
+      ctx.rotate(this.angle);
+      ctx.scale(0.86, 0.86 * bankSpan);
+      ctx.fillStyle = 'rgba(10, 22, 34, 0.26)';
+
+      // Fuselage shadow
+      ctx.beginPath();
+      ctx.ellipse(-2, 0, 24, 6.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Main wings shadow
+      ctx.beginPath();
+      ctx.roundRect(-5, -28, 12, 56, 5);
+      ctx.fill();
+      // Tail stabilizer shadow
+      ctx.beginPath();
+      ctx.roundRect(-25, -12, 7, 24, 3);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    drawScarf(ctx) {
+      if (this.scarf.length < 2) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // Dark outline for crisp readability
+      ctx.strokeStyle = '#68161a';
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(this.scarf[0].x, this.scarf[0].y);
+      for (let i = 1; i < this.scarf.length; i++) {
+        ctx.lineTo(this.scarf[i].x, this.scarf[i].y);
+      }
+      ctx.stroke();
+
+      // Bright crimson silk ribbon
+      ctx.strokeStyle = '#e8413a';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    /**
+     * Draw multi-part riveted dieselpunk biplane ("Albatroz Mk.I") in world space.
+     * Local plane axes: +X is nose (forward), +Y is starboard (right wing).
+     */
+    draw(ctx) {
+      this.drawContrails(ctx);
+      this.drawParticles(ctx);
+      this.drawShadow(ctx);
+
+      const scale = this.altitude;
+      const bankAbs = Math.abs(this.bank);
+      const wingScaleY = 1 - bankAbs * 0.26;
+      const sunShift = -this.bank * 3.5;
+
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.angle);
+      ctx.scale(scale, scale);
+
+      // Subtle boost glow halo behind twin exhaust nozzles
+      if (this.boostHeat > 0.05) {
+        const g = ctx.createRadialGradient(-24, 0, 2, -26, 0, 26);
+        g.addColorStop(0, 'rgba(255, 224, 128, ' + (0.68 * this.boostHeat).toFixed(3) + ')');
+        g.addColorStop(0.5, 'rgba(244, 118, 38, ' + (0.34 * this.boostHeat).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(244, 118, 38, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(-26, 0, 26, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Twin flame cones
+        const flen = 12 + this.boostHeat * (14 + Math.sin(this.time * 65) * 4);
+        for (const ey of [-5.2, 5.2]) {
+          ctx.fillStyle = '#ff922e';
+          ctx.beginPath();
+          ctx.moveTo(-19, ey - 3.0);
+          ctx.lineTo(-19 - flen, ey);
+          ctx.lineTo(-19, ey + 3.0);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#fff3b0';
+          ctx.beginPath();
+          ctx.moveTo(-19, ey - 1.4);
+          ctx.lineTo(-19 - flen * 0.62, ey);
+          ctx.lineTo(-19, ey + 1.4);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Lower wing (slightly recessed & darker cream canvas)
+      ctx.save();
+      ctx.scale(1, wingScaleY);
+      ctx.fillStyle = '#c8b489';
+      ctx.strokeStyle = '#3c2c22';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-8, -22, 10, 44, 4.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tail horizontal stabilizer (cream & crimson trim)
+      ctx.fillStyle = '#b9362e';
+      ctx.beginPath();
+      ctx.roundRect(-24, -12, 7.5, 24, 3.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#efe2c0';
+      ctx.fillRect(-23.5, -10.5, 3.2, 21);
+      ctx.restore();
+
+      // Brass wing struts connecting lower & upper wings
+      ctx.strokeStyle = '#9c7838';
+      ctx.lineWidth = 1.6;
+      for (const sy of [-16, 16]) {
+        const y = sy * wingScaleY;
+        ctx.beginPath();
+        ctx.moveTo(-4, y);
+        ctx.lineTo(3, y);
+        ctx.stroke();
+      }
+
+      // Twin exhaust pipes (brass cylinders)
+      ctx.fillStyle = '#9c763e';
+      ctx.strokeStyle = '#38281d';
+      ctx.lineWidth = 1;
+      for (const ey of [-5.2, 5.2]) {
+        ctx.beginPath();
+        ctx.roundRect(-20, ey - 2.1, 16, 4.2, 1.5);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Main crimson riveted fuselage
+      const fuseGrad = ctx.createLinearGradient(0, -7, 0, 7);
+      fuseGrad.addColorStop(0, '#dc4c3f');
+      fuseGrad.addColorStop(0.5, '#b63129');
+      fuseGrad.addColorStop(1, '#7c1f1c');
+      ctx.fillStyle = fuseGrad;
+      ctx.strokeStyle = '#341918';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(22, 0);
+      ctx.quadraticCurveTo(18, -7.2, 2, -6.8);
+      ctx.lineTo(-14, -4.4);
+      ctx.lineTo(-24, -1.6);
+      ctx.lineTo(-24, 1.6);
+      ctx.lineTo(-14, 4.4);
+      ctx.lineTo(2, 6.8);
+      ctx.quadraticCurveTo(18, 7.2, 22, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Brass engine cowling band at nose
+      ctx.fillStyle = '#dfb05a';
+      ctx.strokeStyle = '#4a351c';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.roundRect(12.5, -5.8, 5.5, 11.6, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cream nose spinner cone
+      ctx.fillStyle = '#d4a149';
+      ctx.beginPath();
+      ctx.ellipse(21.5, 0, 3.2, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Upper biplane wing (wider, warm sunlit cream canvas with banking sheen)
+      ctx.save();
+      ctx.translate(sunShift * 0.15, 0);
+      ctx.scale(1, wingScaleY);
+
+      const wingGrad = ctx.createLinearGradient(0, -28, 0, 28);
+      wingGrad.addColorStop(0, this.bank < 0 ? '#e3d0a4' : '#fbf2d9');
+      wingGrad.addColorStop(0.5, '#f0e0ba');
+      wingGrad.addColorStop(1, this.bank > 0 ? '#e3d0a4' : '#d6be8c');
+      ctx.fillStyle = wingGrad;
+      ctx.strokeStyle = '#3c2c22';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-2.5, -28, 12.2, 56, 5.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Canvas rib seams
+      ctx.strokeStyle = 'rgba(116, 86, 48, 0.35)';
+      ctx.lineWidth = 0.85;
+      for (const ry of [-22, -14, -7, 7, 14, 22]) {
+        ctx.beginPath();
+        ctx.moveTo(-1.5, ry);
+        ctx.lineTo(8.5, ry);
+        ctx.stroke();
+      }
+
+      // Brass center wing section plate with tiny rivets
+      ctx.fillStyle = '#cfa04c';
+      ctx.fillRect(-2.2, -7.2, 11.6, 14.4);
+      ctx.strokeStyle = '#5a3d1c';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-2.2, -7.2, 11.6, 14.4);
+
+      // Wing roundel insignias (navy circle + cream star)
+      for (const iy of [-18.5, 18.5]) {
+        ctx.fillStyle = '#2b4360';
+        ctx.beginPath();
+        ctx.arc(3.6, iy, 4.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f8f0d8';
+        ctx.beginPath();
+        ctx.arc(3.6, iy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#d9483a';
+        ctx.beginPath();
+        ctx.arc(3.6, iy, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+
+      // Vertical rudder fin (shifts slightly with turn bank)
+      ctx.fillStyle = '#dc4c3f';
+      ctx.strokeStyle = '#341918';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(-25.5, -1.6 + this.bank * 1.4, 9.5, 3.2, 1.4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Open cockpit recess
+      ctx.fillStyle = '#2a1c16';
+      ctx.strokeStyle = '#c89a48';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(-6.5, 0, 5.2, 3.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cute bird aviator pilot (leather helmet + brass goggles + beak)
+      ctx.fillStyle = '#6f4830';
+      ctx.beginPath();
+      ctx.arc(-6.0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Cream beak peeking forward
+      ctx.fillStyle = '#eab64c';
+      ctx.beginPath();
+      ctx.moveTo(-2.8, -1.0);
+      ctx.lineTo(-0.4, 0);
+      ctx.lineTo(-2.8, 1.0);
+      ctx.closePath();
+      ctx.fill();
+      // Brass aviator goggles
+      ctx.fillStyle = '#b9e3f5';
+      ctx.strokeStyle = '#e0b355';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(-4.0, -1.4, 1.1, 0, Math.PI * 2);
+      ctx.arc(-4.0, 1.4, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Spinning brass propeller motion-blur disc
+      const bladeLen = 15.5 + this.boostHeat * 2.5;
+      const pAlpha = 0.34 + 0.16 * Math.sin(this.propPhase);
+      ctx.fillStyle = 'rgba(248, 224, 148, ' + pAlpha.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.ellipse(23.5, 0, 2.3, bladeLen, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Individual spinning blur blade highlight
+      const bladeY = Math.sin(this.propPhase) * bladeLen;
+      ctx.strokeStyle = 'rgba(255, 246, 200, 0.72)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(23.5, -bladeY);
+      ctx.lineTo(23.5, bladeY);
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Draw fluttering scarf in world space so it bends naturally during turns
+      this.drawScarf(ctx);
+    }
+  }
+
+  SB.Aircraft = {
+    Aircraft
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/atmosphere.js === */
+(function (SB) {
+  'use strict';
+
+  const { clamp } = SB.Noise;
+
+  /**
+   * Deterministic cloud cell generator for infinite parallax skies.
+   */
+  function cellRand(ix, iy, salt) {
+    let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(salt, 1274126177);
+    h = (h ^ (h >>> 13)) >>> 0;
+    h = Math.imul(h, 1274126177) >>> 0;
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  class Atmosphere {
+    constructor(seed = 1337) {
+      this.seed = seed >>> 0;
+      this.motes = [];
+      for (let i = 0; i < 42; i++) {
+        this.motes.push({
+          x: Math.random(),
+          y: Math.random(),
+          size: 1.0 + Math.random() * 1.9,
+          alpha: 0.16 + Math.random() * 0.28,
+          depth: 0.6 + Math.random() * 0.9
+        });
+      }
+      this.lastX = 0;
+      this.lastY = 0;
+    }
+
+    setSeed(seed) {
+      this.seed = seed >>> 0;
+    }
+
+    /**
+     * Draw soft dappled cloud shadows cast directly onto terrain (1.0x world space).
+     */
+    drawCloudShadows(ctx, camX, camY, viewW, viewH, zoom, time) {
+      const cell = 540;
+      const windX = time * 14;
+      const windY = time * 5.5;
+      const halfW = viewW / (2 * zoom) + 220;
+      const halfH = viewH / (2 * zoom) + 220;
+
+      const x0 = Math.floor((camX - windX - halfW) / cell);
+      const x1 = Math.floor((camX - windX + halfW) / cell);
+      const y0 = Math.floor((camY - windY - halfH) / cell);
+      const y1 = Math.floor((camY - windY + halfH) / cell);
+
+      ctx.save();
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          const r = cellRand(cx, cy, this.seed + 19);
+          if (r > 0.52) continue;
+          const ox = (r * 1.9 % 1) * cell;
+          const oy = cellRand(cx, cy, this.seed + 53) * cell;
+          const size = 65 + cellRand(cx, cy, this.seed + 89) * 65;
+
+          const wx = cx * cell + ox + windX + 48;
+          const wy = cy * cell + oy + windY + 56;
+          this._drawCloudShape(ctx, wx, wy, size, 'rgba(14, 28, 46, 0.14)', 0);
+        }
+      }
+      ctx.restore();
+    }
+
+    /**
+     * Draw sunlit cumulus clouds gliding above the aircraft (1.32x parallax).
+     * Automatically fades softly near screen center so the plane always stays crisp.
+     */
+    drawParallaxClouds(ctx, camX, camY, viewW, viewH, zoom, time) {
+      const parallax = 1.32;
+      const cell = 540;
+      const windX = time * 18;
+      const windY = time * 7;
+
+      const pCamX = camX * parallax;
+      const pCamY = camY * parallax;
+      const halfW = viewW / 2 + 240;
+      const halfH = viewH / 2 + 240;
+
+      const x0 = Math.floor((pCamX - windX - halfW / zoom) / cell);
+      const x1 = Math.floor((pCamX - windX + halfW / zoom) / cell);
+      const y0 = Math.floor((pCamY - windY - halfH / zoom) / cell);
+      const y1 = Math.floor((pCamY - windY + halfH / zoom) / cell);
+
+      ctx.save();
+      for (let cy = y0; cy <= y1; cy++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          const r = cellRand(cx, cy, this.seed + 19);
+          if (r > 0.52) continue;
+          const ox = (r * 1.9 % 1) * cell;
+          const oy = cellRand(cx, cy, this.seed + 53) * cell;
+          const size = 68 + cellRand(cx, cy, this.seed + 89) * 68;
+
+          const worldPX = cx * cell + ox + windX;
+          const worldPY = cy * cell + oy + windY;
+
+          // Screen position relative to viewport center
+          const sx = (worldPX - pCamX) * zoom + viewW * 0.5;
+          const sy = (worldPY - pCamY) * zoom + viewH * 0.5;
+
+          const distCenter = Math.hypot(sx - viewW * 0.5, sy - viewH * 0.5);
+          const clearFade = clamp((distCenter - 70) / 180, 0.16, 1.0);
+          const alpha = clearFade * 0.72;
+
+          ctx.globalAlpha = alpha;
+          // Cool blue-violet underside
+          this._drawCloudShape(ctx, sx + 5 * zoom, sy + 7 * zoom, size * zoom, 'rgba(136, 152, 186, 0.65)', r * 10);
+          // Warm cream sunlit cumulus puffs
+          this._drawCloudShape(ctx, sx, sy, size * zoom, 'rgba(255, 249, 234, 0.92)', r * 10);
+          // Crisp golden rim highlight on NW crown
+          this._drawCloudShape(ctx, sx - 6 * zoom, sy - 6 * zoom, size * 0.64 * zoom, 'rgba(255, 253, 246, 0.65)', r * 10);
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawCloudShape(ctx, x, y, r, color, seedOff) {
+      ctx.fillStyle = color;
+      const puffs = [
+        [x, y, r * 0.50],
+        [x - r * 0.42, y + r * 0.12, r * 0.36],
+        [x + r * 0.44, y + r * 0.10, r * 0.39],
+        [x - r * 0.20, y - r * 0.26, r * 0.37],
+        [x + r * 0.22, y - r * 0.22 + Math.sin(seedOff) * r * 0.05, r * 0.34],
+        [x - r * 0.02, y + r * 0.22, r * 0.33]
+      ];
+      ctx.beginPath();
+      for (let i = 0; i < puffs.length; i++) {
+        const p = puffs[i];
+        ctx.moveTo(p[0] + p[2], p[1]);
+        ctx.arc(p[0], p[1], p[2], 0, Math.PI * 2);
+      }
+      ctx.fill('nonzero');
+    }
+
+    /**
+     * Draw sunlit dust motes / wind streaks reacting to aircraft velocity.
+     */
+    drawWindMotes(ctx, viewW, viewH, aircraft, dt) {
+      const dx = (aircraft.x - this.lastX) || 0;
+      const dy = (aircraft.y - this.lastY) || 0;
+      this.lastX = aircraft.x;
+      this.lastY = aircraft.y;
+
+      const boostStretch = aircraft.boostHeat;
+      const speed = aircraft.speed;
+
+      ctx.save();
+      for (let i = 0; i < this.motes.length; i++) {
+        const m = this.motes[i];
+        m.x -= (dx * m.depth * 1.15) / Math.max(400, viewW);
+        m.y -= (dy * m.depth * 1.15) / Math.max(400, viewH);
+        // Gentle golden drift
+        m.x += Math.sin(dt + i) * 0.0002;
+        if (m.x < -0.05) m.x += 1.1;
+        if (m.x > 1.05) m.x -= 1.1;
+        if (m.y < -0.05) m.y += 1.1;
+        if (m.y > 1.05) m.y -= 1.1;
+
+        const sx = m.x * viewW;
+        const sy = m.y * viewH;
+
+        if (boostStretch > 0.18 || speed > 260) {
+          const len = (8 + boostStretch * 26) * m.depth;
+          const ang = aircraft.angle;
+          ctx.strokeStyle = 'rgba(255, 248, 224, ' + (m.alpha * (0.45 + boostStretch * 0.9)).toFixed(3) + ')';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx - Math.cos(ang) * len, sy - Math.sin(ang) * len);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(255, 244, 212, ' + (m.alpha * 0.72).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(sx, sy, m.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    /**
+     * Warm golden-hour aerial vignette overlay.
+     */
+    drawVignette(ctx, viewW, viewH) {
+      ctx.save();
+      const maxR = Math.hypot(viewW, viewH) * 0.62;
+      const g = ctx.createRadialGradient(
+        viewW * 0.48, viewH * 0.46, maxR * 0.36,
+        viewW * 0.5, viewH * 0.5, maxR
+      );
+      g.addColorStop(0, 'rgba(255, 224, 165, 0.03)');
+      g.addColorStop(0.68, 'rgba(20, 32, 48, 0.06)');
+      g.addColorStop(1, 'rgba(12, 22, 34, 0.34)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.restore();
+    }
+  }
+
+  SB.Atmosphere = {
+    Atmosphere
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/audio.js === */
+(function (SB) {
+  'use strict';
+
+  /**
+   * Procedural Web Audio engine:
+   * - Warm filtered propeller drone modulating with speed & boost
+   * - High-altitude wind ambience
+   * - Soft harmonic chime when discovering a new biome
+   */
+  class AudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.enabled = false;
+      this.ready = false;
+      this.master = null;
+      this.propOsc = null;
+      this.propSub = null;
+      this.propFilter = null;
+      this.propGain = null;
+      this.windGain = null;
+      this.windFilter = null;
+    }
+
+    init() {
+      if (this.ready) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.0;
+        this.master.connect(this.ctx.destination);
+
+        // Propeller drone (warm triangle + sawtooth sub passed through low-pass filter)
+        this.propFilter = this.ctx.createBiquadFilter();
+        this.propFilter.type = 'lowpass';
+        this.propFilter.frequency.value = 180;
+        this.propFilter.Q.value = 2.2;
+
+        this.propGain = this.ctx.createGain();
+        this.propGain.gain.value = 0.22;
+
+        this.propOsc = this.ctx.createOscillator();
+        this.propOsc.type = 'sawtooth';
+        this.propOsc.frequency.value = 54;
+
+        this.propSub = this.ctx.createOscillator();
+        this.propSub.type = 'triangle';
+        this.propSub.frequency.value = 27;
+
+        // Subtle rhythmic chug LFO
+        const lfo = this.ctx.createOscillator();
+        const lfoGain = this.ctx.createGain();
+        lfo.frequency.value = 11;
+        lfoGain.gain.value = 18;
+        lfo.connect(lfoGain);
+        lfoGain.connect(this.propFilter.frequency);
+        lfo.start();
+
+        this.propOsc.connect(this.propFilter);
+        this.propSub.connect(this.propFilter);
+        this.propFilter.connect(this.propGain);
+        this.propGain.connect(this.master);
+
+        this.propOsc.start();
+        this.propSub.start();
+
+        // Soft looping pink-ish wind noise
+        const bufferSize = this.ctx.sampleRate * 2;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.997 * b0 + white * 0.029;
+          b1 = 0.985 * b1 + white * 0.032;
+          b2 = 0.950 * b2 + white * 0.048;
+          data[i] = (b0 + b1 + b2 + white * 0.04) * 1.4;
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+
+        this.windFilter = this.ctx.createBiquadFilter();
+        this.windFilter.type = 'bandpass';
+        this.windFilter.frequency.value = 340;
+        this.windFilter.Q.value = 0.9;
+
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0.14;
+
+        noise.connect(this.windFilter);
+        this.windFilter.connect(this.windGain);
+        this.windGain.connect(this.master);
+        noise.start();
+
+        this.ready = true;
+      } catch (err) {
+        this.ready = false;
+      }
+    }
+
+    setEnabled(on) {
+      this.enabled = !!on;
+      if (this.enabled) {
+        this.init();
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+      if (this.master && this.ctx) {
+        const now = this.ctx.currentTime;
+        this.master.gain.cancelScheduledValues(now);
+        this.master.gain.setTargetAtTime(this.enabled ? 0.28 : 0.0, now, 0.12);
+      }
+    }
+
+    toggle() {
+      this.setEnabled(!this.enabled);
+      return this.enabled;
+    }
+
+    unlock() {
+      if (!this.enabled) return;
+      this.init();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    update(speed, boostHeat) {
+      if (!this.ready || !this.enabled || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const norm = Math.max(0, Math.min(1.5, (speed - 95) / 280));
+      const baseFreq = 46 + norm * 36 + boostHeat * 18;
+      this.propOsc.frequency.setTargetAtTime(baseFreq, now, 0.08);
+      this.propSub.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.08);
+      this.propFilter.frequency.setTargetAtTime(160 + norm * 240 + boostHeat * 320, now, 0.08);
+      this.propGain.gain.setTargetAtTime(0.16 + boostHeat * 0.12, now, 0.08);
+
+      this.windFilter.frequency.setTargetAtTime(280 + norm * 420 + boostHeat * 360, now, 0.1);
+      this.windGain.gain.setTargetAtTime(0.10 + norm * 0.12 + boostHeat * 0.14, now, 0.1);
+    }
+
+    playBiomeChime(notes) {
+      if (!this.ready || !this.enabled || !this.ctx || !notes) return;
+      try {
+        const now = this.ctx.currentTime;
+        notes.forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.0001, now + i * 0.11);
+          gain.gain.linearRampToValueAtTime(0.065, now + i * 0.11 + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 1.15);
+          osc.connect(gain);
+          gain.connect(this.master);
+          osc.start(now + i * 0.11);
+          osc.stop(now + i * 0.11 + 1.25);
+        });
+      } catch (err) {
+        // Ignore audio scheduling errors
+      }
+    }
+  }
+
+  SB.Audio = {
+    AudioEngine
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/controls.js === */
+(function (SB) {
+  'use strict';
+
+  /**
+   * Unified Mobile-First + Desktop input manager.
+   * - Touch: floating virtual thumbstick on left 65% of canvas
+   * - Keyboard: WASD / Arrows (360° directional flight), Shift/Space for Boost
+   * - Mouse Follow (optional toggle): bank smoothly toward cursor
+   */
+  class Controls {
+    constructor(canvas, callbacks) {
+      this.canvas = canvas;
+      this.callbacks = callbacks || {};
+
+      this.keys = new Set();
+      this.steerMode = 'keys'; // 'keys' (WASD / Touch) or 'mouse' (Follow cursor)
+      this.mouseX = window.innerWidth * 0.5;
+      this.mouseY = window.innerHeight * 0.5;
+      this.mouseInside = false;
+
+      // Floating touch thumbstick
+      this.stick = {
+        active: false,
+        id: null,
+        originX: 0,
+        originY: 0,
+        curX: 0,
+        curY: 0,
+        maxR: 54
+      };
+
+      this.touchBoost = false;
+      this.hasInteracted = false;
+
+      this._bind();
+    }
+
+    _markInteracted() {
+      if (!this.hasInteracted) {
+        this.hasInteracted = true;
+        if (this.callbacks.onFirstInput) this.callbacks.onFirstInput();
+      }
+    }
+
+    _bind() {
+      window.addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase();
+        if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+          e.preventDefault();
+        }
+        this.keys.add(k);
+        if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow') || k === ' ') {
+          this._markInteracted();
+        }
+        if (k === 'h' && this.callbacks.onToggleHud) {
+          this.callbacks.onToggleHud();
+        }
+        if (k === 'm' && this.callbacks.onToggleAudio) {
+          this.callbacks.onToggleAudio();
+        }
+        if (k === 'r' && this.callbacks.onNewSeed) {
+          this.callbacks.onNewSeed();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        this.keys.delete(e.key.toLowerCase());
+      });
+
+      window.addEventListener('blur', () => {
+        this.keys.clear();
+        this.touchBoost = false;
+        this.stick.active = false;
+        this.stick.id = null;
+      });
+
+      // Mouse follow & wheel zoom
+      this.canvas.addEventListener('mousemove', (e) => {
+        this.mouseX = e.clientX;
+        this.mouseY = e.clientY;
+        this.mouseInside = true;
+        if (this.steerMode === 'mouse') this._markInteracted();
+      });
+
+      this.canvas.addEventListener('mouseleave', () => {
+        this.mouseInside = false;
+      });
+
+      this.canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (this.callbacks.onWheelZoom) {
+          this.callbacks.onWheelZoom(e.deltaY > 0 ? -0.1 : 0.1);
+        }
+      }, { passive: false });
+
+      // Touch controls: floating thumbstick on canvas
+      this.canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        this._markInteracted();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (!this.stick.active) {
+            this.stick.active = true;
+            this.stick.id = t.identifier;
+            this.stick.originX = t.clientX;
+            this.stick.originY = t.clientY;
+            this.stick.curX = t.clientX;
+            this.stick.curY = t.clientY;
+          }
+        }
+      }, { passive: false });
+
+      this.canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (this.stick.active && t.identifier === this.stick.id) {
+            const dx = t.clientX - this.stick.originX;
+            const dy = t.clientY - this.stick.originY;
+            const dist = Math.hypot(dx, dy);
+            if (dist > this.stick.maxR) {
+              const s = this.stick.maxR / dist;
+              this.stick.curX = this.stick.originX + dx * s;
+              this.stick.curY = this.stick.originY + dy * s;
+            } else {
+              this.stick.curX = t.clientX;
+              this.stick.curY = t.clientY;
+            }
+          }
+        }
+      }, { passive: false });
+
+      const endTouch = (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (this.stick.active && t.identifier === this.stick.id) {
+            this.stick.active = false;
+            this.stick.id = null;
+          }
+        }
+      };
+      this.canvas.addEventListener('touchend', endTouch, { passive: false });
+      this.canvas.addEventListener('touchcancel', endTouch, { passive: false });
+    }
+
+    setTouchBoost(active) {
+      this.touchBoost = !!active;
+      if (active) this._markInteracted();
+    }
+
+    toggleSteerMode() {
+      this.steerMode = this.steerMode === 'keys' ? 'mouse' : 'keys';
+      return this.steerMode;
+    }
+
+    /**
+     * Returns normalized flight intent for the aircraft.
+     */
+    getInput(viewW, viewH, planeScreenX, planeScreenY) {
+      let dirX = 0;
+      let dirY = 0;
+      let hasTargetDir = false;
+      let magnitude = 1.0;
+
+      // 1. Touch floating thumbstick takes priority when active
+      if (this.stick.active) {
+        const dx = this.stick.curX - this.stick.originX;
+        const dy = this.stick.curY - this.stick.originY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          dirX = dx / dist;
+          dirY = dy / dist;
+          hasTargetDir = true;
+          magnitude = Math.min(1, dist / this.stick.maxR);
+        }
+      }
+
+      // 2. Keyboard WASD / Arrow keys (directional 360° steering)
+      if (!hasTargetDir) {
+        let kx = 0;
+        let ky = 0;
+        if (this.keys.has('w') || this.keys.has('arrowup')) ky -= 1;
+        if (this.keys.has('s') || this.keys.has('arrowdown')) ky += 1;
+        if (this.keys.has('a') || this.keys.has('arrowleft')) kx -= 1;
+        if (this.keys.has('d') || this.keys.has('arrowright')) kx += 1;
+        if (kx !== 0 || ky !== 0) {
+          const len = Math.hypot(kx, ky);
+          dirX = kx / len;
+          dirY = ky / len;
+          hasTargetDir = true;
+          magnitude = 1.0;
+        }
+      }
+
+      // 3. Optional Mouse Follow steering
+      if (!hasTargetDir && this.steerMode === 'mouse' && this.mouseInside) {
+        const refX = typeof planeScreenX === 'number' ? planeScreenX : viewW * 0.5;
+        const refY = typeof planeScreenY === 'number' ? planeScreenY : viewH * 0.5;
+        const dx = this.mouseX - refX;
+        const dy = this.mouseY - refY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 18) {
+          dirX = dx / dist;
+          dirY = dy / dist;
+          hasTargetDir = true;
+          magnitude = Math.min(1, (dist - 18) / 140);
+        }
+      }
+
+      const boost = this.touchBoost || this.keys.has('shift') || this.keys.has(' ');
+
+      return {
+        hasTargetDir,
+        dirX,
+        dirY,
+        magnitude,
+        turnAxis: 0,
+        boost
+      };
+    }
+
+    /**
+     * Draw dieselpunk brass virtual thumbstick on canvas when touching.
+     */
+    drawThumbstick(ctx) {
+      if (!this.stick.active) return;
+      const { originX, originY, curX, curY, maxR } = this.stick;
+      ctx.save();
+      // Outer ring
+      ctx.fillStyle = 'rgba(20, 28, 36, 0.34)';
+      ctx.strokeStyle = 'rgba(224, 184, 102, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(originX, originY, maxR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner brass crosshair
+      ctx.strokeStyle = 'rgba(224, 184, 102, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(originX - 10, originY);
+      ctx.lineTo(originX + 10, originY);
+      ctx.moveTo(originX, originY - 10);
+      ctx.lineTo(originX, originY + 10);
+      ctx.stroke();
+
+      // Thumb knob
+      ctx.fillStyle = 'rgba(240, 198, 112, 0.85)';
+      ctx.strokeStyle = '#3c2a14';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(curX, curY, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  SB.Controls = {
+    Controls
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/hud.js === */
+(function (SB) {
+  'use strict';
+
+  /**
+   * Manages the brass-and-parchment HUD:
+   * - Circular minimap radar canvas (updates periodically to stay fast)
+   * - Biome banner transition when entering a new region
+   * - Boost pressure bar & touch boost button
+   * - Hide HUD (Concept Art / Photo Mode)
+   */
+  class HUD {
+    constructor(world, callbacks) {
+      this.world = world;
+      this.callbacks = callbacks || {};
+      this.hidden = false;
+
+      this.root = document.getElementById('hud-root');
+      this.minimapCanvas = document.getElementById('minimap-canvas');
+      this.minimapCtx = this.minimapCanvas ? this.minimapCanvas.getContext('2d') : null;
+      this.coordsEl = document.getElementById('hud-coords');
+      this.seedEl = document.getElementById('hud-seed');
+      this.speedEl = document.getElementById('hud-speed');
+
+      this.bannerEl = document.getElementById('biome-banner');
+      this.bannerName = document.getElementById('biome-name');
+      this.bannerSub = document.getElementById('biome-sub');
+      this.bannerTimer = 0;
+
+      this.welcomeEl = document.getElementById('welcome-toast');
+      this.boostFill = document.getElementById('boost-fill');
+      this.boostBtn = document.getElementById('btn-boost');
+      this.btnAudio = document.getElementById('btn-audio');
+      this.btnSteer = document.getElementById('btn-steer');
+      this.btnZoom = document.getElementById('btn-zoom');
+      this.btnSeed = document.getElementById('btn-seed');
+      this.btnHide = document.getElementById('btn-hide');
+      this.btnShowFab = document.getElementById('btn-show-hud');
+
+      this.currentBiomeId = null;
+      this.mapTimer = 0;
+      this.mapImg = null;
+      this.mapSize = 96;
+      this.mapSampleCanvas = document.createElement('canvas');
+      this.mapSampleCanvas.width = 48;
+      this.mapSampleCanvas.height = 48;
+      this.mapSampleCtx = this.mapSampleCanvas.getContext('2d');
+
+      this._bindButtons();
+    }
+
+    _bindButtons() {
+      if (this.btnAudio) {
+        this.btnAudio.addEventListener('click', () => {
+          const on = this.callbacks.onToggleAudio ? this.callbacks.onToggleAudio() : false;
+          this.setAudioLabel(on);
+        });
+      }
+      if (this.btnSteer) {
+        this.btnSteer.addEventListener('click', () => {
+          const mode = this.callbacks.onToggleSteer ? this.callbacks.onToggleSteer() : 'keys';
+          this.btnSteer.textContent = mode === 'mouse' ? 'Mouse' : 'Teclado/Toque';
+          this.btnSteer.classList.toggle('active', mode === 'mouse');
+        });
+      }
+      if (this.btnZoom) {
+        this.btnZoom.addEventListener('click', () => {
+          const z = this.callbacks.onCycleZoom ? this.callbacks.onCycleZoom() : 1;
+          this.btnZoom.textContent = Math.round(z * 100) + '%';
+        });
+      }
+      if (this.btnSeed) {
+        this.btnSeed.addEventListener('click', () => {
+          if (this.callbacks.onNewSeed) this.callbacks.onNewSeed();
+        });
+      }
+      if (this.btnHide) {
+        this.btnHide.addEventListener('click', () => this.toggleHidden());
+      }
+      if (this.btnShowFab) {
+        this.btnShowFab.addEventListener('click', () => this.toggleHidden());
+      }
+
+      // Dedicated touch/mouse boost button
+      if (this.boostBtn) {
+        const down = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.boostBtn.classList.add('pressed');
+          if (this.callbacks.onBoostChange) this.callbacks.onBoostChange(true);
+        };
+        const up = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.boostBtn.classList.remove('pressed');
+          if (this.callbacks.onBoostChange) this.callbacks.onBoostChange(false);
+        };
+        this.boostBtn.addEventListener('pointerdown', down);
+        this.boostBtn.addEventListener('pointerup', up);
+        this.boostBtn.addEventListener('pointerleave', up);
+        this.boostBtn.addEventListener('pointercancel', up);
+      }
+    }
+
+    setAudioLabel(on) {
+      if (!this.btnAudio) return;
+      this.btnAudio.textContent = on ? 'Som: ON' : 'Som: OFF';
+      this.btnAudio.classList.toggle('active', on);
+    }
+
+    setZoomLabel(z) {
+      if (this.btnZoom) this.btnZoom.textContent = Math.round(z * 100) + '%';
+    }
+
+    setSeedLabel(seed) {
+      if (this.seedEl) this.seedEl.textContent = 'SEED ' + seed;
+    }
+
+    dismissWelcome() {
+      if (this.welcomeEl && !this.welcomeEl.classList.contains('hidden')) {
+        this.welcomeEl.classList.add('hidden');
+      }
+    }
+
+    toggleHidden() {
+      this.hidden = !this.hidden;
+      if (this.root) this.root.classList.toggle('hud-hidden', this.hidden);
+      if (this.btnShowFab) this.btnShowFab.classList.toggle('visible', this.hidden);
+    }
+
+    showBiome(biome, isInitial) {
+      if (!this.bannerEl || !biome) return;
+      this.bannerName.textContent = biome.name;
+      this.bannerName.style.color = biome.accent;
+      this.bannerSub.textContent = biome.subtitle;
+      this.bannerEl.classList.add('show');
+      this.bannerTimer = isInitial ? 4.2 : 3.2;
+    }
+
+    update(dt, aircraft, biome) {
+      // Biome transition detection
+      if (biome && biome.id !== this.currentBiomeId) {
+        const isFirst = this.currentBiomeId === null;
+        this.currentBiomeId = biome.id;
+        this.showBiome(biome, isFirst);
+        if (!isFirst && this.callbacks.onBiomeChange) {
+          this.callbacks.onBiomeChange(biome);
+        }
+      }
+
+      if (this.bannerTimer > 0) {
+        this.bannerTimer -= dt;
+        if (this.bannerTimer <= 0 && this.bannerEl) {
+          this.bannerEl.classList.remove('show');
+        }
+      }
+
+      if (this.coordsEl) {
+        const cx = Math.round(aircraft.x / 10);
+        const cy = Math.round(-aircraft.y / 10);
+        this.coordsEl.textContent = cx + 'E  ' + cy + 'N';
+      }
+
+      if (this.speedEl) {
+        const knots = Math.round(aircraft.speed * 0.62);
+        this.speedEl.textContent = knots + ' kt';
+      }
+
+      if (this.boostFill) {
+        const pct = Math.round(aircraft.boostFuel * 100);
+        this.boostFill.style.width = pct + '%';
+        this.boostFill.classList.toggle('boosting', aircraft.boosting);
+      }
+
+      // Refresh minimap radar ~10x/second
+      this.mapTimer += dt;
+      if (this.mapTimer >= 0.1 && this.minimapCtx && !this.hidden) {
+        this.mapTimer = 0;
+        this._renderMinimap(aircraft);
+      }
+    }
+
+    _renderMinimap(aircraft) {
+      const mctx = this.minimapCtx;
+      const w = this.minimapCanvas.width;
+      const h = this.minimapCanvas.height;
+      const n = 48;
+      const span = 2600; // world units covered by radar diameter
+      const step = span / n;
+      const x0 = aircraft.x - span * 0.5;
+      const y0 = aircraft.y - span * 0.5;
+
+      const sctx = this.mapSampleCtx;
+      const img = sctx.createImageData(n, n);
+      const data = img.data;
+
+      for (let gy = 0; gy < n; gy++) {
+        const wy = y0 + (gy + 0.5) * step;
+        for (let gx = 0; gx < n; gx++) {
+          const wx = x0 + (gx + 0.5) * step;
+          const s = this.world.sample(wx, wy);
+          const rgb = this.world.gen.getColor(s);
+          const idx = (gy * n + gx) * 4;
+          data[idx] = rgb[0];
+          data[idx + 1] = rgb[1];
+          data[idx + 2] = rgb[2];
+          data[idx + 3] = 255;
+        }
+      }
+      sctx.putImageData(img, 0, 0);
+
+      mctx.clearRect(0, 0, w, h);
+      mctx.save();
+      mctx.beginPath();
+      mctx.arc(w * 0.5, h * 0.5, w * 0.5, 0, Math.PI * 2);
+      mctx.clip();
+
+      mctx.imageSmoothingEnabled = true;
+      mctx.drawImage(this.mapSampleCanvas, 0, 0, w, h);
+
+      // Subtle compass radar rings
+      mctx.strokeStyle = 'rgba(244, 224, 174, 0.28)';
+      mctx.lineWidth = 1;
+      mctx.beginPath();
+      mctx.arc(w * 0.5, h * 0.5, w * 0.28, 0, Math.PI * 2);
+      mctx.stroke();
+
+      // Cardinal N tick
+      mctx.fillStyle = '#fff1c9';
+      mctx.font = 'bold 9px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.fillText('N', w * 0.5, 11);
+
+      // Player aircraft chevron at center
+      mctx.translate(w * 0.5, h * 0.5);
+      mctx.rotate(aircraft.angle);
+      mctx.fillStyle = '#ff4d42';
+      mctx.strokeStyle = '#fff3d1';
+      mctx.lineWidth = 1.4;
+      mctx.beginPath();
+      mctx.moveTo(7, 0);
+      mctx.lineTo(-5, -4.5);
+      mctx.lineTo(-2.5, 0);
+      mctx.lineTo(-5, 4.5);
+      mctx.closePath();
+      mctx.fill();
+      mctx.stroke();
+
+      mctx.restore();
+    }
+  }
+
+  SB.HUD = {
+    HUD
+  };
+})(window.Skybirds = window.Skybirds || {});
+
+
+/* === src/main.js === */
+(function (SB) {
+  'use strict';
+
+  const { clamp, lerp } = SB.Noise;
+  const { World } = SB.World;
+  const { Aircraft } = SB.Aircraft;
+  const { Atmosphere } = SB.Atmosphere;
+  const { AudioEngine } = SB.Audio;
+  const { Controls } = SB.Controls;
+  const { HUD } = SB.HUD;
+
+  function randomSeed() {
+    return Math.floor(100000 + Math.random() * 899999);
+  }
+
+  function start() {
+    const canvas = document.getElementById('game-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    function resize() {
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      canvas.style.width = viewW + 'px';
+      canvas.style.height = viewH + 'px';
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let seed = 482719;
+    const world = new World(seed);
+    const aircraft = new Aircraft(0, 0);
+    const atmosphere = new Atmosphere(seed);
+    const audio = new AudioEngine();
+
+    let baseZoom = viewW < 640 ? 0.85 : 1.05;
+    const zoomLevels = [0.72, 0.9, 1.05, 1.28, 1.5];
+    let currentZoom = baseZoom;
+
+    let camX = aircraft.x;
+    let camY = aircraft.y;
+
+    let hud;
+    let controls;
+
+    function applyNewSeed() {
+      seed = randomSeed();
+      world.setSeed(seed);
+      atmosphere.setSeed(seed);
+      aircraft.reset(0, 0);
+      camX = aircraft.x;
+      camY = aircraft.y;
+      hud.currentBiomeId = null;
+      hud.setSeedLabel(seed);
+    }
+
+    hud = new HUD(world, {
+      onToggleAudio: () => audio.toggle(),
+      onToggleSteer: () => controls.toggleSteerMode(),
+      onCycleZoom: () => {
+        let idx = zoomLevels.findIndex((z) => z > baseZoom + 0.03);
+        if (idx === -1) idx = 0;
+        baseZoom = zoomLevels[idx];
+        return baseZoom;
+      },
+      onNewSeed: applyNewSeed,
+      onBoostChange: (active) => {
+        audio.unlock();
+        controls.setTouchBoost(active);
+      },
+      onBiomeChange: (biome) => {
+        audio.playBiomeChime(biome.chime);
+      }
+    });
+    hud.setSeedLabel(seed);
+    hud.setZoomLabel(baseZoom);
+
+    controls = new Controls(canvas, {
+      onFirstInput: () => {
+        hud.dismissWelcome();
+        audio.unlock();
+      },
+      onToggleHud: () => hud.toggleHidden(),
+      onToggleAudio: () => {
+        const on = audio.toggle();
+        hud.setAudioLabel(on);
+      },
+      onNewSeed: applyNewSeed,
+      onWheelZoom: (delta) => {
+        baseZoom = clamp(baseZoom + delta, 0.65, 1.6);
+        hud.setZoomLabel(baseZoom);
+      }
+    });
+
+    let lastTime = performance.now();
+    let elapsed = 0;
+
+    function frame(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      elapsed += dt;
+
+      // Compute plane screen position for accurate mouse-follow vector
+      const planeScreenX = (aircraft.x - camX) * currentZoom + viewW * 0.5;
+      const planeScreenY = (aircraft.y - camY) * currentZoom + viewH * 0.5;
+
+      const input = controls.getInput(viewW, viewH, planeScreenX, planeScreenY);
+      aircraft.update(dt, input);
+
+      // Smooth camera lead-ahead in direction of flight
+      const leadDist = 64 + aircraft.boostHeat * 42;
+      const targetCamX = aircraft.x + Math.cos(aircraft.angle) * leadDist;
+      const targetCamY = aircraft.y + Math.sin(aircraft.angle) * leadDist;
+      camX = lerp(camX, targetCamX, Math.min(1, dt * 4.8));
+      camY = lerp(camY, targetCamY, Math.min(1, dt * 4.8));
+
+      // Slight dynamic zoom-out during boost for exhilarating speed feel
+      const targetZoom = baseZoom * (1 - aircraft.boostHeat * 0.11);
+      currentZoom = lerp(currentZoom, targetZoom, Math.min(1, dt * 4.2));
+
+      // Update audio & HUD
+      const biome = world.getBiomeAt(aircraft.x, aircraft.y);
+      audio.update(aircraft.speed, aircraft.boostHeat);
+      hud.update(dt, aircraft, biome);
+
+      // Render world
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      ctx.save();
+      ctx.translate(viewW * 0.5, viewH * 0.5);
+      ctx.scale(currentZoom, currentZoom);
+      ctx.translate(-camX, -camY);
+
+      world.render(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
+      atmosphere.drawCloudShadows(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
+      aircraft.draw(ctx);
+
+      ctx.restore();
+
+      // Foreground parallax clouds, speed wind motes, and warm golden-hour vignette
+      atmosphere.drawParallaxClouds(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
+      atmosphere.drawWindMotes(ctx, viewW, viewH, aircraft, dt);
+      atmosphere.drawVignette(ctx, viewW, viewH);
+
+      // Mobile virtual thumbstick overlay
+      controls.drawThumbstick(ctx);
+
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+})(window.Skybirds = window.Skybirds || {});
+
+  </script>
+</body>
+</html>
