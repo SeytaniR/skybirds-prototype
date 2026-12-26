@@ -8,6 +8,7 @@
   const { Aircraft } = SB.Aircraft;
   const { CrabBoss } = SB.CrabBoss;
   const { CentipedeBoss } = SB.CentipedeBoss;
+  const { KamikazeManager } = SB.Kamikaze;
   const { WeatherSystem } = SB.Weather;
   const { Atmosphere } = SB.Atmosphere;
   const { AudioEngine } = SB.Audio;
@@ -47,20 +48,29 @@
     const aircraft = new Aircraft(0, 0, sprites);
     const crab = new CrabBoss(sprites);
     const centipede = new CentipedeBoss(sprites);
+    const kamikaze = new KamikazeManager(sprites, isTouch);
     const weather = new WeatherSystem(sprites, isTouch);
     const atmosphere = new Atmosphere(seed);
     const audio = new AudioEngine();
 
-    // Enemy modes: 'centipede' (default for immediate test!) | 'crab' | 'both' | 'off'
-    const enemyModes = ['centipede', 'crab', 'both', 'off'];
-    let enemyMode = 'centipede';
+    // Enemy modes: 'kamikaze' (default!) | 'centipede' | 'crab' | 'all' | 'off'
+    const enemyModes = ['kamikaze', 'centipede', 'crab', 'all', 'off'];
+    let enemyMode = 'kamikaze';
     let resultShown = false;
+
+    let baseZoom = viewW < 640 ? 0.76 : 0.94;
+    const zoomLevels = [0.64, 0.80, 0.94, 1.12, 1.34];
+    let currentZoom = baseZoom;
+
+    let camX = aircraft.x;
+    let camY = aircraft.y;
 
     function getEnemyButtonInfo() {
       switch (enemyMode) {
+        case 'kamikaze': return { label: 'Chefe: Drones', cls: 'combat-on' };
         case 'centipede': return { label: 'Chefe: Centopeia', cls: 'cent-on' };
         case 'crab': return { label: 'Chefe: Caranguejo', cls: 'combat-on' };
-        case 'both': return { label: 'Chefe: Ambos!', cls: 'combat-on' };
+        case 'all': return { label: 'Chefe: Todos!', cls: 'combat-on' };
         default: return { label: 'Chefe: OFF', cls: '' };
       }
     }
@@ -77,34 +87,33 @@
 
       crab.deactivate();
       centipede.deactivate();
+      kamikaze.setActive(false);
 
       const cosA = Math.cos(aircraft.angle);
       const sinA = Math.sin(aircraft.angle);
       const perpX = -sinA;
       const perpY = cosA;
 
-      if (enemyMode === 'centipede') {
+      if (enemyMode === 'kamikaze') {
+        kamikaze.setActive(true);
+        kamikaze.spawnInitialPair(aircraft, camX, camY, viewW, viewH, currentZoom);
+      } else if (enemyMode === 'centipede') {
         const dist = isTouch ? 360 : 420;
         centipede.spawn(aircraft.x + cosA * dist, aircraft.y + sinA * dist, aircraft.angle);
       } else if (enemyMode === 'crab') {
         const dist = isTouch ? 340 : 400;
         crab.spawn(aircraft.x + cosA * dist, aircraft.y + sinA * dist, aircraft.angle);
-      } else if (enemyMode === 'both') {
+      } else if (enemyMode === 'all') {
         const dist = isTouch ? 380 : 440;
-        centipede.spawn(aircraft.x + cosA * dist + perpX * 140, aircraft.y + sinA * dist + perpY * 140, aircraft.angle);
-        crab.spawn(aircraft.x + cosA * dist - perpX * 140, aircraft.y + sinA * dist - perpY * 140, aircraft.angle);
+        centipede.spawn(aircraft.x + cosA * dist + perpX * 150, aircraft.y + sinA * dist + perpY * 150, aircraft.angle);
+        crab.spawn(aircraft.x + cosA * dist - perpX * 150, aircraft.y + sinA * dist - perpY * 150, aircraft.angle);
+        kamikaze.setActive(true);
+        kamikaze.spawnTimer = 1.6;
       }
       resultShown = false;
     }
 
     spawnEnemiesForMode();
-
-    let baseZoom = viewW < 640 ? 0.76 : 0.94;
-    const zoomLevels = [0.64, 0.80, 0.94, 1.12, 1.34];
-    let currentZoom = baseZoom;
-
-    let camX = aircraft.x;
-    let camY = aircraft.y;
 
     let hud;
     let controls;
@@ -123,7 +132,7 @@
     }
 
     function retryBattle() {
-      if (enemyMode === 'off') enemyMode = 'centipede';
+      if (enemyMode === 'off') enemyMode = 'kamikaze';
       const info = getEnemyButtonInfo();
       hud.setCombatModeUI(info.label, info.cls);
       aircraft.reset(0, 0);
@@ -138,6 +147,7 @@
       hud.setCombatModeUI(info.label, info.cls);
       crab.deactivate();
       centipede.deactivate();
+      kamikaze.setActive(false);
       combat.reset();
       aircraft.hp = aircraft.maxHp;
       aircraft.hooked = false;
@@ -214,10 +224,9 @@
       }
     });
 
-    function drawOffscreenArrow(c, target, color, stroke) {
-      if (!target || !target.active || target.defeated) return;
-      const sx = (target.x - camX) * currentZoom + viewW * 0.5;
-      const sy = (target.y - camY) * currentZoom + viewH * 0.5;
+    function drawOffscreenArrow(c, tx, ty, color, stroke) {
+      const sx = (tx - camX) * currentZoom + viewW * 0.5;
+      const sy = (ty - camY) * currentZoom + viewH * 0.5;
       const margin = 42;
       if (sx > margin && sx < viewW - margin && sy > margin && sy < viewH - margin) return;
 
@@ -232,10 +241,10 @@
       c.strokeStyle = stroke;
       c.lineWidth = 2;
       c.beginPath();
-      c.moveTo(14, 0);
-      c.lineTo(-9, -9);
-      c.lineTo(-5, 0);
-      c.lineTo(-9, 9);
+      c.moveTo(13, 0);
+      c.lineTo(-8, -8);
+      c.lineTo(-4, 0);
+      c.lineTo(-8, 8);
       c.closePath();
       c.fill();
       c.stroke();
@@ -277,30 +286,35 @@
       const input = controls.getInput(viewW, viewH, planeScreenX, planeScreenY);
 
       const bosses = [crab, centipede];
+      const allTargets = [crab, centipede, kamikaze];
 
       if (!resultShown) {
-        aircraft.update(dt, input, bosses, combat, audio);
+        aircraft.update(dt, input, allTargets, combat, audio);
         if (crab.active) crab.update(dt, aircraft, combat, audio);
         if (centipede.active) centipede.update(dt, aircraft, combat, audio);
+        kamikaze.update(dt, aircraft, bosses, camX, camY, viewW, viewH, currentZoom, combat, audio);
         weather.update(dt, aircraft, camX, camY, viewW, viewH, currentZoom, combat, audio);
-        combat.update(dt, aircraft, bosses, audio);
+        combat.update(dt, aircraft, bosses, audio, kamikaze);
 
         // Victory / Defeat detection
         if (aircraft.hp <= 0) {
           resultShown = true;
           const cause = aircraft.poisonTimer > 0
             ? 'O veneno ácido da Centopeia corroeu o Albatroz Mk.I!'
-            : 'O Albatroz Mk.I foi abatido nos céus do arquipélago!';
+            : enemyMode === 'kamikaze'
+              ? 'Um Drone Kamikaze explodiu o Albatroz Mk.I!'
+              : 'O Albatroz Mk.I foi abatido nos céus do arquipélago!';
           setTimeout(() => hud.showResult(false, cause), 650);
-        } else if (enemyMode !== 'off') {
+        } else if (enemyMode !== 'off' && enemyMode !== 'kamikaze') {
           const allCleared =
             (!crab.active || (crab.defeated && !crab.active)) &&
             (!centipede.active || (centipede.defeated && !centipede.active)) &&
             (crab.defeated || centipede.defeated);
           if (allCleared && !crab.active && !centipede.active) {
             resultShown = true;
-            const msg = enemyMode === 'both'
-              ? 'Você derrotou a Centopeia Ácida E o Caranguejo de Ferro!'
+            kamikaze.setActive(false);
+            const msg = enemyMode === 'all'
+              ? 'Você sobreviveu ao Caranguejo, à Centopeia E aos Drones Kamikaze!'
               : enemyMode === 'centipede'
                 ? 'A Centopeia Ácida foi destruída em pedaços!'
                 : 'O Caranguejo de Ferro foi destruído nos céus do arquipélago!';
@@ -309,7 +323,7 @@
         }
       } else {
         weather.update(dt, null, camX, camY, viewW, viewH, currentZoom, combat, audio);
-        combat.update(dt, aircraft, bosses, audio);
+        combat.update(dt, aircraft, bosses, audio, null);
       }
 
       const primaryBoss = getPrimaryBoss();
@@ -330,7 +344,7 @@
 
       const biome = world.getBiomeAt(aircraft.x, aircraft.y);
       audio.update(aircraft.speed, aircraft.boostHeat);
-      hud.update(dt, aircraft, primaryBoss, bosses, biome, currentFps, weather.getHudBadge());
+      hud.update(dt, aircraft, primaryBoss, bosses, biome, currentFps, weather.getHudBadge(), kamikaze);
 
       // Render world
       const [shakeX, shakeY] = combat.getShakeOffset();
@@ -344,9 +358,9 @@
       world.render(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
       atmosphere.drawCloudShadows(ctx, camX, camY, viewW, viewH, currentZoom, elapsed);
 
-      // Bosses, Radioactive Hazards, Projectiles, Aircraft & VFX
       crab.draw(ctx);
       centipede.draw(ctx);
+      kamikaze.draw(ctx);
       weather.drawHazardsWorld(ctx);
       combat.drawProjectiles(ctx);
       aircraft.draw(ctx);
@@ -354,15 +368,12 @@
 
       ctx.restore();
 
-      // Parallax clouds, wind motes, vignette
       atmosphere.drawParallaxClouds(ctx, camX, camY, viewW, viewH, currentZoom, elapsed, weather.stormIntensity);
       atmosphere.drawWindMotes(ctx, viewW, viewH, aircraft, dt);
       atmosphere.drawVignette(ctx, viewW, viewH);
 
-      // Weather lighting tint, acid rain, lightning & hazard edge warnings
       weather.drawOverlayScreen(ctx, viewW, viewH, camX, camY, currentZoom);
 
-      // Subtle acid-green border corrosion pulse while poisoned!
       if (aircraft.poisonTimer > 0 && aircraft.hp > 0) {
         const pAlpha = 0.18 + 0.1 * Math.sin(elapsed * 10);
         const maxR = Math.hypot(viewW, viewH) * 0.6;
@@ -373,8 +384,12 @@
         ctx.fillRect(0, 0, viewW, viewH);
       }
 
-      drawOffscreenArrow(ctx, crab, '#ff4438', '#ffe6a3');
-      drawOffscreenArrow(ctx, centipede, '#7eff42', '#173014');
+      if (crab.active && !crab.defeated) drawOffscreenArrow(ctx, crab.x, crab.y, '#ff4438', '#ffe6a3');
+      if (centipede.active && !centipede.defeated) drawOffscreenArrow(ctx, centipede.x, centipede.y, '#7eff42', '#173014');
+      for (let i = 0; i < kamikaze.drones.length; i++) {
+        const d = kamikaze.drones[i];
+        drawOffscreenArrow(ctx, d.x, d.y, '#ff8e36', '#fff2be');
+      }
       controls.drawThumbstick(ctx);
 
       requestAnimationFrame(frame);

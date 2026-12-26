@@ -230,7 +230,7 @@
       if (this.resultModal) this.resultModal.classList.remove('visible');
     }
 
-    update(dt, aircraft, primaryBoss, allBosses, biome, fps, weatherBadge) {
+    update(dt, aircraft, primaryBoss, allBosses, biome, fps, weatherBadge, kamikaze) {
       if (weatherBadge && this.weatherPill && weatherBadge.text !== this.lastWeatherText) {
         this.lastWeatherText = weatherBadge.text;
         this.weatherPill.textContent = weatherBadge.text;
@@ -240,7 +240,7 @@
       if (biome && biome.id !== this.currentBiomeId) {
         const isFirst = this.currentBiomeId === null;
         this.currentBiomeId = biome.id;
-        if (!isFirst || !primaryBoss) {
+        if (!isFirst || (!primaryBoss && !(kamikaze && kamikaze.active))) {
           this.showBiome(biome, isFirst);
         }
         if (!isFirst && this.callbacks.onBiomeChange) {
@@ -286,10 +286,12 @@
         }
       }
 
-      // Primary Boss HP bar
+      // Primary Boss HP bar OR Kamikaze Squad counter bar
       if (this.bossHud) {
         const showBoss = primaryBoss && primaryBoss.active && !primaryBoss.defeated;
-        this.bossHud.classList.toggle('visible', !!showBoss);
+        const showDronesOnly = !showBoss && kamikaze && kamikaze.active;
+        this.bossHud.classList.toggle('visible', !!(showBoss || showDronesOnly));
+
         if (showBoss) {
           if (this.bossName && this.bossName.textContent !== primaryBoss.name) {
             this.bossName.textContent = primaryBoss.name;
@@ -314,6 +316,29 @@
             this.bossStatePill.textContent = st.text;
             this.bossStatePill.classList.toggle('danger', st.danger);
           }
+        } else if (showDronesOnly) {
+          if (this.bossName && this.bossName.textContent !== 'DRONES KAMIKAZE') {
+            this.bossName.textContent = 'DRONES KAMIKAZE';
+            this.bossName.style.color = '#ff9a4a';
+          }
+          const count = kamikaze.drones.length;
+          if (this.bossHpText) {
+            this.bossHpText.textContent = count + ' ATIVOS · ' + kamikaze.explodedCount + ' BOOM';
+          }
+          if (this.bossHpFill) {
+            const pct = Math.min(100, Math.round((count / Math.max(1, kamikaze.maxActive)) * 100));
+            this.bossHpFill.style.width = pct + '%';
+            this.bossHpFill.style.background = 'linear-gradient(90deg, #a8281c, #f06e28, #ffd25e)';
+          }
+          if (this.bossStatePill) {
+            const hasLaunch = kamikaze.drones.some((d) => d.state === 'LAUNCH' || d.state === 'PREPARE');
+            const label = hasLaunch ? 'DESVIE DA CURVA E DA ÁREA!' : 'APROXIMANDO...';
+            if (label !== this.lastBossState) {
+              this.lastBossState = label;
+              this.bossStatePill.textContent = label;
+              this.bossStatePill.classList.toggle('danger', hasLaunch);
+            }
+          }
         }
       }
 
@@ -325,11 +350,11 @@
       this.mapTimer += dt;
       if (this.mapTimer >= 0.16 && this.minimapCtx && !this.hidden) {
         this.mapTimer = 0;
-        this._renderMinimap(aircraft, allBosses || []);
+        this._renderMinimap(aircraft, allBosses || [], kamikaze);
       }
     }
 
-    _renderMinimap(aircraft, allBosses) {
+    _renderMinimap(aircraft, allBosses, kamikaze) {
       const mctx = this.minimapCtx;
       const w = this.minimapCanvas.width;
       const h = this.minimapCanvas.height;
@@ -370,7 +395,29 @@
       mctx.textAlign = 'center';
       mctx.fillText('N', cx, 11);
 
-      // Draw all active bosses (Crab = crimson diamond, Centipede = neon-green diamond/chain)
+      // Kamikaze drone markers (bright orange dots)
+      if (kamikaze && kamikaze.drones.length > 0) {
+        mctx.fillStyle = '#ff9236';
+        mctx.strokeStyle = '#fff2be';
+        mctx.lineWidth = 1;
+        for (let i = 0; i < kamikaze.drones.length; i++) {
+          const dr = kamikaze.drones[i];
+          let dx = (dr.x - aircraft.x) * scale;
+          let dy = (dr.y - aircraft.y) * scale;
+          const dist = Math.hypot(dx, dy);
+          const maxR = cx - 6;
+          if (dist > maxR) {
+            dx = (dx / dist) * maxR;
+            dy = (dy / dist) * maxR;
+          }
+          mctx.beginPath();
+          mctx.arc(cx + dx, cy + dy, 3.0, 0, Math.PI * 2);
+          mctx.fill();
+          mctx.stroke();
+        }
+      }
+
+      // Draw all active bosses (Crab = crimson diamond, Centipede = neon-green diamond)
       for (let i = 0; i < allBosses.length; i++) {
         const boss = allBosses[i];
         if (!boss || !boss.active || boss.defeated) continue;

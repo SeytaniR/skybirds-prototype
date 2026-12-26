@@ -280,6 +280,21 @@
       this._tone('square', 420, 280, 0.08, 0.05);
     }
 
+    playDroneArm() {
+      this._tone('square', 720, 880, 0.08, 0.08);
+      setTimeout(() => this._tone('square', 960, 1180, 0.08, 0.09), 150);
+    }
+
+    playDroneLaunch() {
+      this._tone('sawtooth', 980, 220, 0.42, 0.15);
+      this._noiseBurst('bandpass', 1900, 420, 0.44, 0.22);
+    }
+
+    playKamikazeBoom() {
+      this._tone('triangle', 128, 26, 0.56, 0.4);
+      this._noiseBurst('lowpass', 1350, 80, 0.58, 0.38);
+    }
+
     playBiomeChime(notes) {
       if (!this._canPlay() || !notes) return;
       try {

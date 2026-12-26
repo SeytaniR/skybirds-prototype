@@ -139,7 +139,7 @@
       });
     }
 
-    update(dt, aircraft, bosses, audio) {
+    update(dt, aircraft, bosses, audio, kamikaze) {
       // Decay screen shake
       if (this.shakeTime > 0) {
         this.shakeTime = Math.max(0, this.shakeTime - dt);
@@ -149,7 +149,7 @@
 
       const bossList = Array.isArray(bosses) ? bosses : (bosses ? [bosses] : []);
 
-      // Update player bullets & check hits against all active bosses
+      // Update player bullets & check hits against all active bosses AND kamikaze drones
       for (let i = this.playerBullets.length - 1; i >= 0; i--) {
         const b = this.playerBullets[i];
         b.life += dt;
@@ -162,22 +162,29 @@
         }
 
         let hit = false;
-        for (let j = 0; j < bossList.length; j++) {
-          const target = bossList[j];
-          if (!target || !target.active || target.defeated || target.hp <= 0) continue;
-          if (target.checkBulletHit) {
-            if (target.checkBulletHit(b.x, b.y, b.r, b.damage, this, audio)) {
-              hit = true;
-              break;
-            }
-          } else {
-            const dx = b.x - target.x;
-            const dy = b.y - target.y;
-            const hitR = target.radius + b.r;
-            if (dx * dx + dy * dy <= hitR * hitR) {
-              target.takeDamage(b.damage, b.x, b.y, this, audio);
-              hit = true;
-              break;
+        if (kamikaze && kamikaze.drones.length > 0) {
+          if (kamikaze.checkBulletHit(b.x, b.y, b.r, b.damage, aircraft, bossList, this, audio)) {
+            hit = true;
+          }
+        }
+        if (!hit) {
+          for (let j = 0; j < bossList.length; j++) {
+            const target = bossList[j];
+            if (!target || !target.active || target.defeated || target.hp <= 0) continue;
+            if (target.checkBulletHit) {
+              if (target.checkBulletHit(b.x, b.y, b.r, b.damage, this, audio)) {
+                hit = true;
+                break;
+              }
+            } else {
+              const dx = b.x - target.x;
+              const dy = b.y - target.y;
+              const hitR = target.radius + b.r;
+              if (dx * dx + dy * dy <= hitR * hitR) {
+                target.takeDamage(b.damage, b.x, b.y, this, audio);
+                hit = true;
+                break;
+              }
             }
           }
         }

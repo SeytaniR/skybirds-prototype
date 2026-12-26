@@ -2,12 +2,13 @@
   'use strict';
 
   const DEFAULT_PATHS = {
-    player_albatroz: 'assets/sprites/player_albatroz.png?v=4',
-    crab_hull: 'assets/sprites/crab_hull.png?v=4',
-    crab_turret: 'assets/sprites/crab_turret.png?v=4',
-    crab_hook: 'assets/sprites/crab_hook.png?v=4',
-    rad_hazards: 'assets/sprites/rad_hazards.png?v=4',
-    centipede_parts: 'assets/sprites/centipede_parts.png?v=4'
+    player_albatroz: 'assets/sprites/player_albatroz.png?v=5',
+    crab_hull: 'assets/sprites/crab_hull.png?v=5',
+    crab_turret: 'assets/sprites/crab_turret.png?v=5',
+    crab_hook: 'assets/sprites/crab_hook.png?v=5',
+    rad_hazards: 'assets/sprites/rad_hazards.png?v=5',
+    centipede_parts: 'assets/sprites/centipede_parts.png?v=5',
+    kamikaze_drone: 'assets/sprites/kamikaze_drone.png?v=5'
   };
 
   class SpriteBank {

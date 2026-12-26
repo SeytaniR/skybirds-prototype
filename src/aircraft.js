@@ -208,14 +208,16 @@
         this.bank = Math.sin(this.time * 36) * 0.6;
       }
 
-      // Normalize active target list for auto/manual twin cannons
+      // Normalize active target list for auto/manual twin cannons (bosses + kamikaze drones)
       const list = Array.isArray(targets) ? targets : (targets ? [targets] : []);
       let nearestPt = null;
       let nearestDist = Infinity;
       for (let i = 0; i < list.length; i++) {
         const b = list[i];
-        if (!b || !b.active || b.defeated || b.hp <= 0) continue;
+        if (!b || !b.active || b.defeated) continue;
+        if (b.hp !== undefined && b.hp <= 0) continue;
         const pt = b.getClosestPoint ? b.getClosestPoint(this.x, this.y) : { x: b.x, y: b.y };
+        if (!pt) continue;
         const d = Math.hypot(pt.x - this.x, pt.y - this.y);
         if (d < nearestDist) {
           nearestDist = d;
