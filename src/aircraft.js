@@ -32,6 +32,12 @@
       this.kbVy = 0;
       this.hooked = false;
 
+      // Corrosive acid poison DoT (applied by Centopeia Ácida)
+      this.poisonTimer = 0;
+      this.poisonTickTimer = 0;
+      this.poisonDps = 4;
+      this.poisonBubbleTimer = 0;
+
       this.bank = 0; // -1 (left) to +1 (right)
       this.altitude = 1.0;
       this.boostFuel = 1.0;
@@ -71,6 +77,9 @@
       this.kbVx = 0;
       this.kbVy = 0;
       this.hooked = false;
+      this.poisonTimer = 0;
+      this.poisonTickTimer = 0;
+      this.poisonBubbleTimer = 0;
       this.boostFuel = 1.0;
       this.boosting = false;
       this.boostHeat = 0;
@@ -82,6 +91,12 @@
         this.scarf[i].x = x - i * 4;
         this.scarf[i].y = y;
       }
+    }
+
+    applyPoison(duration = 5.0, dps = 4) {
+      this.poisonTimer = Math.max(this.poisonTimer, duration);
+      this.poisonDps = dps;
+      if (this.poisonTickTimer <= 0) this.poisonTickTimer = 0.9;
     }
 
     applyKnockback(vx, vy) {
@@ -107,10 +122,45 @@
       return true;
     }
 
-    update(dt, input, boss, combat, audio) {
+    update(dt, input, targets, combat, audio) {
       this.time += dt;
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       this.flashAlpha = Math.max(0, this.flashAlpha - dt * 5.0);
+
+      // Corrosive acid poison damage-over-time
+      if (this.poisonTimer > 0 && this.hp > 0) {
+        this.poisonTimer = Math.max(0, this.poisonTimer - dt);
+        this.poisonTickTimer -= dt;
+        this.poisonBubbleTimer -= dt;
+
+        if (this.poisonBubbleTimer <= 0 && combat && combat.vfx.length < 180) {
+          this.poisonBubbleTimer = 0.08;
+          combat.vfx.push({
+            kind: 'spark',
+            x: this.x + (Math.random() - 0.5) * 34,
+            y: this.y + (Math.random() - 0.5) * 34,
+            vx: -Math.cos(this.angle) * 30 + (Math.random() - 0.5) * 28,
+            vy: -Math.sin(this.angle) * 30 + (Math.random() - 0.5) * 28,
+            size: 2.6 + Math.random() * 2.4,
+            color: Math.random() < 0.5 ? '#8eff4e' : '#ccff66',
+            life: 0,
+            maxLife: 0.36
+          });
+        }
+
+        if (this.poisonTickTimer <= 0) {
+          this.poisonTickTimer = 1.0;
+          this.hp = Math.max(0, this.hp - this.poisonDps);
+          if (combat) {
+            combat.spawnFloatText(this.x, this.y - 28, '-' + this.poisonDps + ' ÁCIDO', '#9eff58', 0.96);
+          }
+          if (audio) audio.playAcidSizzle();
+          if (this.hp <= 0 && combat) {
+            combat.spawnExplosion(this.x, this.y, 1.2);
+            if (audio) audio.playExplosion(1.0);
+          }
+        }
+      }
 
       // Decay knockback velocity smoothly
       this.kbVx *= Math.pow(0.02, dt);
@@ -158,16 +208,26 @@
         this.bank = Math.sin(this.time * 36) * 0.6;
       }
 
-      // Auto-fire or manual twin wing cannons when boss is active & alive
+      // Normalize active target list for auto/manual twin cannons
+      const list = Array.isArray(targets) ? targets : (targets ? [targets] : []);
+      let nearestPt = null;
+      let nearestDist = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (!b || !b.active || b.defeated || b.hp <= 0) continue;
+        const pt = b.getClosestPoint ? b.getClosestPoint(this.x, this.y) : { x: b.x, y: b.y };
+        const d = Math.hypot(pt.x - this.x, pt.y - this.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestPt = pt;
+        }
+      }
+
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-      const bossAlive = boss && boss.active && !boss.defeated && boss.hp > 0;
-      const shouldFire = this.hp > 0 && combat && bossAlive && (this.autoFire || input.fire);
+      const shouldFire = this.hp > 0 && combat && nearestPt && (this.autoFire || input.fire);
       if (shouldFire && this.fireCooldown <= 0) {
-        const dx = boss.x - this.x;
-        const dy = boss.y - this.y;
-        const dist = Math.hypot(dx, dy);
-        if (!this.autoFire || dist < 680) {
-          this._fireCannons(boss, combat, audio);
+        if (!this.autoFire || nearestDist < 720) {
+          this._fireCannons(nearestPt, combat, audio);
           this.fireCooldown = this.fireInterval;
         }
       }
@@ -259,12 +319,12 @@
       }
     }
 
-    _fireCannons(boss, combat, audio) {
+    _fireCannons(targetPt, combat, audio) {
       let aimAngle = this.angle;
-      // Subtle ±22° smart gimbal assist toward nearby boss so mobile flying & shooting feels awesome!
-      if (boss && boss.active && !boss.defeated) {
-        const toBoss = Math.atan2(boss.y - this.y, boss.x - this.x);
-        const diff = angleDiff(this.angle, toBoss);
+      // Subtle ±22° smart gimbal assist toward nearest enemy segment so mobile dogfighting feels crisp!
+      if (targetPt) {
+        const toTarget = Math.atan2(targetPt.y - this.y, targetPt.x - this.x);
+        const diff = angleDiff(this.angle, toTarget);
         if (Math.abs(diff) < 0.65) {
           aimAngle = this.angle + clamp(diff, -0.38, 0.38);
         }
@@ -392,9 +452,26 @@
         ctx.restore();
 
         this.drawScarf(ctx);
+
+        // Corrosive acid liquid sheen & sizzling ring while poisoned
+        if (this.poisonTimer > 0) {
+          const pAlpha = 0.28 + 0.14 * Math.sin(this.time * 18);
+          ctx.save();
+          ctx.fillStyle = 'rgba(116, 255, 58, ' + pAlpha.toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, 26, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(182, 255, 92, ' + (pAlpha + 0.25).toFixed(3) + ')';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, 28, this.time * 3, this.time * 3 + Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
-      // Subtle glowing cockpit core hitbox indicator when enemy projectiles or hook are active
+      // Subtle glowing ring while hooked
       if (this.invulnTimer <= 0 && this.hooked) {
         ctx.save();
         ctx.strokeStyle = '#ffbc42';

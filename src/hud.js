@@ -27,6 +27,7 @@
 
       this.playerHpNum = document.getElementById('player-hp-num');
       this.playerHpFill = document.getElementById('player-hp-fill');
+      this.poisonPill = document.getElementById('poison-pill');
 
       this.bossHud = document.getElementById('boss-hud');
       this.bossName = document.getElementById('boss-name');
@@ -74,8 +75,8 @@
       if (this.btnCombat) {
         this.btnCombat.addEventListener('click', () => {
           if (this.callbacks.onToggleCombat) {
-            const on = this.callbacks.onToggleCombat();
-            this.setCombatLabel(on);
+            const info = this.callbacks.onToggleCombat();
+            this.setCombatModeUI(info.label, info.cls);
           }
         });
       }
@@ -159,10 +160,13 @@
       }
     }
 
-    setCombatLabel(on) {
+    setCombatModeUI(label, cls) {
       if (!this.btnCombat) return;
-      this.btnCombat.textContent = on ? 'Chefe: ON' : 'Chefe: OFF';
-      this.btnCombat.classList.toggle('combat-on', on);
+      this.btnCombat.textContent = label;
+      this.btnCombat.classList.remove('combat-on', 'cent-on');
+      if (cls) this.btnCombat.classList.add(cls);
+      this.lastBossHp = -1;
+      this.lastBossState = '';
     }
 
     setWeatherButton(label, isRad) {
@@ -212,13 +216,13 @@
       this.bannerTimer = isInitial ? 3.2 : 2.8;
     }
 
-    showResult(victory) {
+    showResult(victory, customSub) {
       if (!this.resultModal) return;
       this.resultTitle.textContent = victory ? 'VITÓRIA!' : 'ABATIDO!';
       this.resultTitle.classList.toggle('defeat', !victory);
-      this.resultSub.textContent = victory
-        ? 'O Caranguejo de Ferro foi destruído nos céus do arquipélago!'
-        : 'O Albatroz Mk.I foi abatido. Tente desviar do gancho, da mira laser e dos objetos radioativos!';
+      this.resultSub.textContent = customSub || (victory
+        ? 'A ameaça foi destruída nos céus do arquipélago!'
+        : 'O Albatroz Mk.I foi abatido nos céus do arquipélago!');
       this.resultModal.classList.add('visible');
     }
 
@@ -226,7 +230,7 @@
       if (this.resultModal) this.resultModal.classList.remove('visible');
     }
 
-    update(dt, aircraft, boss, biome, fps, weatherBadge) {
+    update(dt, aircraft, primaryBoss, allBosses, biome, fps, weatherBadge) {
       if (weatherBadge && this.weatherPill && weatherBadge.text !== this.lastWeatherText) {
         this.lastWeatherText = weatherBadge.text;
         this.weatherPill.textContent = weatherBadge.text;
@@ -236,7 +240,7 @@
       if (biome && biome.id !== this.currentBiomeId) {
         const isFirst = this.currentBiomeId === null;
         this.currentBiomeId = biome.id;
-        if (!isFirst || !boss || !boss.active) {
+        if (!isFirst || !primaryBoss) {
           this.showBiome(biome, isFirst);
         }
         if (!isFirst && this.callbacks.onBiomeChange) {
@@ -251,7 +255,6 @@
         }
       }
 
-      // Throttle text DOM writes cleanly
       if (this.coordsEl) {
         this.coordsEl.textContent = Math.round(aircraft.x / 10) + 'E ' + Math.round(-aircraft.y / 10) + 'N';
       }
@@ -263,32 +266,49 @@
         this.fpsEl.style.color = fps >= 50 ? '#8fe898' : fps >= 35 ? '#ffd466' : '#ff7b66';
       }
 
-      // Player HP bar
+      // Player HP bar & poison status pill
+      const poisoned = aircraft.poisonTimer > 0;
       const pHp = Math.ceil(aircraft.hp);
-      if (pHp !== this.lastHp) {
+      if (pHp !== this.lastHp || poisoned) {
         this.lastHp = pHp;
         if (this.playerHpNum) this.playerHpNum.textContent = pHp + '/' + aircraft.maxHp;
         if (this.playerHpFill) {
           const pct = Math.max(0, (aircraft.hp / aircraft.maxHp) * 100);
           this.playerHpFill.style.width = pct + '%';
-          this.playerHpFill.classList.toggle('low', pct <= 35);
+          this.playerHpFill.classList.toggle('poisoned', poisoned);
+          this.playerHpFill.classList.toggle('low', !poisoned && pct <= 35);
+        }
+      }
+      if (this.poisonPill) {
+        this.poisonPill.classList.toggle('visible', poisoned);
+        if (poisoned) {
+          this.poisonPill.textContent = 'ENVENENADO ' + Math.ceil(aircraft.poisonTimer) + 's';
         }
       }
 
-      // Boss HP bar
+      // Primary Boss HP bar
       if (this.bossHud) {
-        const showBoss = boss && boss.active && !boss.defeated;
-        this.bossHud.classList.toggle('visible', showBoss);
+        const showBoss = primaryBoss && primaryBoss.active && !primaryBoss.defeated;
+        this.bossHud.classList.toggle('visible', !!showBoss);
         if (showBoss) {
-          const bHp = Math.ceil(boss.hp);
+          if (this.bossName && this.bossName.textContent !== primaryBoss.name) {
+            this.bossName.textContent = primaryBoss.name;
+            this.bossName.style.color = primaryBoss.id === 'centipede' ? '#a4ff66' : '#f6c46d';
+            this.lastBossHp = -1;
+            this.lastBossState = '';
+          }
+          const bHp = Math.ceil(primaryBoss.hp);
           if (bHp !== this.lastBossHp) {
             this.lastBossHp = bHp;
-            if (this.bossHpText) this.bossHpText.textContent = bHp + '/' + boss.maxHp;
+            if (this.bossHpText) this.bossHpText.textContent = bHp + '/' + primaryBoss.maxHp;
             if (this.bossHpFill) {
-              this.bossHpFill.style.width = Math.max(0, (boss.hp / boss.maxHp) * 100) + '%';
+              this.bossHpFill.style.width = Math.max(0, (primaryBoss.hp / primaryBoss.maxHp) * 100) + '%';
+              this.bossHpFill.style.background = primaryBoss.id === 'centipede'
+                ? 'linear-gradient(90deg, #2d7a22, #78e83c, #c8ff66)'
+                : 'linear-gradient(90deg, #8a2c26, #df6b32, #f5b951)';
             }
           }
-          const st = boss.getStateLabel();
+          const st = primaryBoss.getStateLabel();
           if (st.text !== this.lastBossState && this.bossStatePill) {
             this.lastBossState = st.text;
             this.bossStatePill.textContent = st.text;
@@ -302,15 +322,14 @@
         this.boostFill.classList.toggle('boosting', aircraft.boosting);
       }
 
-      // Refresh minimap radar ~6x/second using already-cached terrain chunks (ZERO noise calls!)
       this.mapTimer += dt;
       if (this.mapTimer >= 0.16 && this.minimapCtx && !this.hidden) {
         this.mapTimer = 0;
-        this._renderMinimap(aircraft, boss);
+        this._renderMinimap(aircraft, allBosses || []);
       }
     }
 
-    _renderMinimap(aircraft, boss) {
+    _renderMinimap(aircraft, allBosses) {
       const mctx = this.minimapCtx;
       const w = this.minimapCanvas.width;
       const h = this.minimapCanvas.height;
@@ -325,11 +344,9 @@
       mctx.arc(cx, cy, cx, 0, Math.PI * 2);
       mctx.clip();
 
-      // Cobalt ocean base
       mctx.fillStyle = '#124670';
       mctx.fillRect(0, 0, w, h);
 
-      // Composite already-baked terrain chunk canvases scaled down (super fast!)
       const halfSpan = span * 0.5;
       const drawChunkSize = CHUNK_SIZE * scale + 0.6;
       this.world.cache.forEach((chunk) => {
@@ -342,21 +359,21 @@
         mctx.drawImage(chunk.canvas, sx, sy, drawChunkSize, drawChunkSize);
       });
 
-      // Radar ring
       mctx.strokeStyle = 'rgba(244, 224, 174, 0.30)';
       mctx.lineWidth = 1;
       mctx.beginPath();
       mctx.arc(cx, cy, cx * 0.56, 0, Math.PI * 2);
       mctx.stroke();
 
-      // N indicator
       mctx.fillStyle = '#fff1c9';
       mctx.font = 'bold 9px sans-serif';
       mctx.textAlign = 'center';
       mctx.fillText('N', cx, 11);
 
-      // Crab Boss marker (red diamond, clamped to rim if outside radar radius)
-      if (boss && boss.active && !boss.defeated) {
+      // Draw all active bosses (Crab = crimson diamond, Centipede = neon-green diamond/chain)
+      for (let i = 0; i < allBosses.length; i++) {
+        const boss = allBosses[i];
+        if (!boss || !boss.active || boss.defeated) continue;
         let bx = (boss.x - aircraft.x) * scale;
         let by = (boss.y - aircraft.y) * scale;
         const d = Math.hypot(bx, by);
@@ -368,7 +385,7 @@
         mctx.save();
         mctx.translate(cx + bx, cy + by);
         mctx.rotate(Math.PI * 0.25);
-        mctx.fillStyle = '#ff4438';
+        mctx.fillStyle = boss.id === 'centipede' ? '#7eff42' : '#ff4438';
         mctx.strokeStyle = '#fff2c2';
         mctx.lineWidth = 1.4;
         mctx.fillRect(-4.2, -4.2, 8.4, 8.4);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Skybirds — Albatroz Mk.I vs Caranguejo de Ferro</title>
+  <title>Skybirds — Albatroz Mk.I</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230e365c' stroke='%23d6ae60' stroke-width='2'/%3E%3Cpath d='M25 16l-13-6 2.5 6L12 22z' fill='%23dc4c3f' stroke='%23f6eedb' stroke-width='1.2'/%3E%3C/svg%3E" />
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
@@ -130,6 +130,28 @@
     }
     #player-hp-fill.low {
       background: linear-gradient(90deg, #e02020, #ff8844);
+    }
+    #player-hp-fill.poisoned {
+      background: linear-gradient(90deg, #3ea822, #a8ff4e);
+    }
+    #poison-pill {
+      display: none;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(20, 62, 18, 0.94);
+      border: 1px solid #9eff52;
+      color: #d4ff8e;
+      white-space: nowrap;
+      box-shadow: 0 0 10px rgba(126, 255, 68, 0.48);
+    }
+    #poison-pill.visible { display: block; }
+    .hud-btn.cent-on {
+      background: rgba(34, 110, 42, 0.78);
+      border-color: #a8ff5e;
+      color: #e8ffce;
     }
 
     /* Top-center Boss HP Bar */
@@ -496,6 +518,7 @@
         <div id="player-hp-label"><span>ALBATROZ</span><span id="player-hp-num">100/100</span></div>
         <div id="player-hp-outer"><div id="player-hp-fill"></div></div>
       </div>
+      <div id="poison-pill">ENVENENADO 5s</div>
       <div id="hud-seed">SEED 482719</div>
       <div id="weather-pill">TARDE · CÉU LIMPO</div>
     </div>
@@ -503,11 +526,11 @@
     <!-- Boss HP Bar -->
     <div id="boss-hud" class="brass-panel">
       <div id="boss-head">
-        <span id="boss-name">CARANGUEJO DE FERRO</span>
-        <span id="boss-hp-text">1200/1200</span>
+        <span id="boss-name">CENTOPEIA ÁCIDA</span>
+        <span id="boss-hp-text">1100/1100</span>
       </div>
       <div id="boss-hp-outer"><div id="boss-hp-fill"></div></div>
-      <div id="boss-state-pill">MIRA TELEGUIADA</div>
+      <div id="boss-state-pill">CAÇANDO EM ZIGZAG</div>
     </div>
 
     <!-- Biome Banner -->
@@ -518,7 +541,7 @@
 
     <!-- Top-right Action Bar -->
     <div id="action-bar">
-      <button id="btn-combat" class="hud-btn combat-on" type="button">Chefe: ON</button>
+      <button id="btn-combat" class="hud-btn cent-on" type="button">Chefe: Centopeia</button>
       <button id="btn-weather" class="hud-btn" type="button">Clima: Auto</button>
       <button id="btn-audio" class="hud-btn" type="button">Som: OFF</button>
       <button id="btn-steer" class="hud-btn" type="button">Teclado/Toque</button>
@@ -529,8 +552,8 @@
 
     <!-- Welcome Toast -->
     <div id="welcome-toast" class="brass-panel">
-      <div id="welcome-title">ALBATROZ MK.I vs CARANGUEJO DE FERRO</div>
-      <div id="welcome-desc">Desvie do chefe e da <b>Tempestade Radioativa</b>! Toque/arraste ou <b>WASD</b> &middot; <b>Shift</b> Turbo</div>
+      <div id="welcome-title">ALBATROZ MK.I vs CENTOPEIA ÁCIDA</div>
+      <div id="welcome-desc">Desvie da rota <b>zigzag</b> para não ser envenenado! Use <b>Chefe</b> para alternar inimigos &middot; <b>Shift</b> Turbo</div>
     </div>
 
     <!-- Bottom-right Fire + Boost Controls -->
@@ -549,7 +572,7 @@
   <div id="result-modal">
     <div id="result-card" class="brass-panel">
       <div id="result-title">VITÓRIA!</div>
-      <div id="result-sub">O Caranguejo de Ferro foi abatido nos céus do arquipélago!</div>
+      <div id="result-sub">A ameaça foi destruída nos céus do arquipélago!</div>
       <div id="result-actions">
         <button id="btn-retry" class="hud-btn combat-on" type="button">Lutar Novamente</button>
         <button id="btn-freemode" class="hud-btn" type="button">Modo Livre</button>
@@ -566,6 +589,7 @@
   <script src="src/combat.js"></script>
   <script src="src/aircraft.js"></script>
   <script src="src/crabBoss.js"></script>
+  <script src="src/centipedeBoss.js"></script>
   <script src="src/weather.js"></script>
   <script src="src/atmosphere.js"></script>
   <script src="src/audio.js"></script>

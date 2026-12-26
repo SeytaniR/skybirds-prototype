@@ -139,7 +139,7 @@
       });
     }
 
-    update(dt, aircraft, boss, audio) {
+    update(dt, aircraft, bosses, audio) {
       // Decay screen shake
       if (this.shakeTime > 0) {
         this.shakeTime = Math.max(0, this.shakeTime - dt);
@@ -147,8 +147,9 @@
         if (this.shakeTime === 0) this.shakeMag = 0;
       }
 
-      // Update player bullets & check hits against boss
-      const bossAlive = boss && boss.active && boss.hp > 0;
+      const bossList = Array.isArray(bosses) ? bosses : (bosses ? [bosses] : []);
+
+      // Update player bullets & check hits against all active bosses
       for (let i = this.playerBullets.length - 1; i >= 0; i--) {
         const b = this.playerBullets[i];
         b.life += dt;
@@ -160,14 +161,28 @@
           continue;
         }
 
-        if (bossAlive) {
-          const dx = b.x - boss.x;
-          const dy = b.y - boss.y;
-          const hitR = boss.radius + b.r;
-          if (dx * dx + dy * dy <= hitR * hitR) {
-            boss.takeDamage(b.damage, b.x, b.y, this, audio);
-            this.playerBullets.splice(i, 1);
+        let hit = false;
+        for (let j = 0; j < bossList.length; j++) {
+          const target = bossList[j];
+          if (!target || !target.active || target.defeated || target.hp <= 0) continue;
+          if (target.checkBulletHit) {
+            if (target.checkBulletHit(b.x, b.y, b.r, b.damage, this, audio)) {
+              hit = true;
+              break;
+            }
+          } else {
+            const dx = b.x - target.x;
+            const dy = b.y - target.y;
+            const hitR = target.radius + b.r;
+            if (dx * dx + dy * dy <= hitR * hitR) {
+              target.takeDamage(b.damage, b.x, b.y, this, audio);
+              hit = true;
+              break;
+            }
           }
+        }
+        if (hit) {
+          this.playerBullets.splice(i, 1);
         }
       }
 

@@ -14,6 +14,7 @@ const modules = [
   'src/combat.js',
   'src/aircraft.js',
   'src/crabBoss.js',
+  'src/centipedeBoss.js',
   'src/weather.js',
   'src/atmosphere.js',
   'src/audio.js',
@@ -27,7 +28,8 @@ const sprites = {
   crab_hull: 'assets/sprites/crab_hull.png',
   crab_turret: 'assets/sprites/crab_turret.png',
   crab_hook: 'assets/sprites/crab_hook.png',
-  rad_hazards: 'assets/sprites/rad_hazards.png'
+  rad_hazards: 'assets/sprites/rad_hazards.png',
+  centipede_parts: 'assets/sprites/centipede_parts.png'
 };
 
 let html = fs.readFileSync(indexPath, 'utf8');

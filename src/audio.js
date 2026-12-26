@@ -265,6 +265,21 @@
       this._tone('sawtooth', 320, 90, 0.26, 0.2);
     }
 
+    playCentipedeHiss() {
+      this._noiseBurst('bandpass', 2400, 1100, 0.42, 0.2);
+      this._tone('sawtooth', 520, 210, 0.32, 0.12);
+    }
+
+    playVenomSplash() {
+      this._noiseBurst('lowpass', 1400, 240, 0.38, 0.3);
+      this._tone('sawtooth', 190, 62, 0.3, 0.22);
+    }
+
+    playAcidSizzle() {
+      this._noiseBurst('highpass', 2600, 1400, 0.14, 0.11);
+      this._tone('square', 420, 280, 0.08, 0.05);
+    }
+
     playBiomeChime(notes) {
       if (!this._canPlay() || !notes) return;
       try {

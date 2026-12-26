@@ -122,6 +122,22 @@
       }
     }
 
+    getClosestPoint(px, py) {
+      return { x: this.x, y: this.y };
+    }
+
+    checkBulletHit(bx, by, br, dmg, combat, audio) {
+      if (!this.active || this.defeated) return false;
+      const dx = bx - this.x;
+      const dy = by - this.y;
+      const hitR = this.radius + br;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        this.takeDamage(dmg, bx, by, combat, audio);
+        return true;
+      }
+      return false;
+    }
+
     takeDamage(dmg, hitX, hitY, combat, audio) {
       if (!this.active || this.defeated) return;
       this.hp = Math.max(0, this.hp - dmg);
